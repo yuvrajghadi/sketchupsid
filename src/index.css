@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --font-serif: "Playfair Display", Georgia, "Times New Roman", serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  --color-alabaster: #FAF9F6;
+  --color-charcoal: #18181B;
+  --color-stone-muted: #77716A;
+  --color-brass: #B08D57;
+  --color-brass-dark: #8C6D3F;
+  --color-hairline: #E7E3DC;
+  --color-gallery-card: #FFFFFF;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #FAF9F6;
+    color: #18181B;
+    scroll-behavior: smooth;
+  }
+
+  h1, h2 {
+    font-family: var(--font-display);
+    font-weight: 400;
+  }
+
+  h3, h4, .font-editorial {
+    font-family: var(--font-serif);
+    font-weight: 400;
+  }
+
+  .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+@keyframes galleryFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.gallery-fade-in {
+  animation: galleryFadeIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Subtle scrollbar for horizontal frame swatch rows */
+.swatch-scroll::-webkit-scrollbar {
+  height: 4px;
+}
+.swatch-scroll::-webkit-scrollbar-track {
+  background: #F1EDE5;
+}
+.swatch-scroll::-webkit-scrollbar-thumb {
+  background: #D5CEC2;
+}
+.swatch-scroll::-webkit-scrollbar-thumb:hover {
+  background: #B08D57;
+}

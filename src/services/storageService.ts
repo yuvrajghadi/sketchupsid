@@ -1,0 +1,424 @@
+import {
+  DEFAULT_ARTIST_SETTINGS,
+  SEED_ARTWORKS,
+  SEED_FRAMES,
+} from '../data/seedData';
+import type { Artwork, ArtworkCreateInput, ArtworkUpdateInput } from '../types/artwork';
+import type { FrameCreateInput, FrameMolding, FrameUpdateInput } from '../types/framing';
+import type { CustomerLead, LeadCreateInput, LeadStatus } from '../types/lead';
+import type { ArtistSettings } from '../types/settings';
+
+export const STORAGE_KEYS = {
+  CATALOG: 'art_gallery_catalog_v1',
+  FRAMES: 'art_gallery_frames_v1',
+  LEADS: 'art_gallery_leads_v1',
+  SETTINGS: 'art_gallery_settings_v1',
+} as const;
+
+export interface GalleryRepository {
+  getArtworks(): Artwork[];
+  getArtworkBySlug(slug: string): Artwork | null;
+  saveArtwork(input: ArtworkCreateInput): Artwork;
+  updateArtwork(id: string, patch: ArtworkUpdateInput): Artwork | null;
+  deleteArtwork(id: string): boolean;
+  getFrames(): FrameMolding[];
+  saveFrame(input: FrameCreateInput): FrameMolding;
+  updateFrame(id: string, patch: FrameUpdateInput): FrameMolding | null;
+  deleteFrame(id: string): boolean;
+  getLeads(): CustomerLead[];
+  saveLead(input: LeadCreateInput): CustomerLead;
+  updateLeadStatus(id: string, status: LeadStatus): CustomerLead | null;
+  exportLeads(format: 'json' | 'csv'): string;
+  getArtistSettings(): ArtistSettings;
+  updateArtistSettings(patch: Partial<ArtistSettings>): ArtistSettings;
+}
+
+const memoryFallback = new Map<string, string>();
+
+function getStorage(): Storage | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    // Private browsing or restricted storage environment
+  }
+  return null;
+}
+
+function readRaw(key: string): string | null {
+  const storage = getStorage();
+  if (storage) {
+    try {
+      return storage.getItem(key);
+    } catch {
+      return memoryFallback.get(key) ?? null;
+    }
+  }
+  return memoryFallback.get(key) ?? null;
+}
+
+function writeRaw(key: string, value: string): void {
+  const storage = getStorage();
+  if (storage) {
+    try {
+      storage.setItem(key, value);
+      return;
+    } catch {
+      // Fallback to in-memory map if quota exceeded
+    }
+  }
+  memoryFallback.set(key, value);
+}
+
+function safeParseArray<T>(raw: string | null, validator: (item: unknown) => item is T): T[] | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    return parsed.filter(validator);
+  } catch {
+    return null;
+  }
+}
+
+function safeParseObject<T extends object>(raw: string | null): Partial<T> | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parsed as Partial<T>;
+  } catch {
+    return null;
+  }
+}
+
+function isValidArtwork(item: unknown): item is Artwork {
+  if (!item || typeof item !== 'object') return false;
+  const a = item as Record<string, unknown>;
+  return (
+    typeof a.id === 'string' &&
+    typeof a.title === 'string' &&
+    typeof a.slug === 'string' &&
+    typeof a.widthInches === 'number' &&
+    typeof a.heightInches === 'number' &&
+    typeof a.basePriceINR === 'number'
+  );
+}
+
+function isValidFrame(item: unknown): item is FrameMolding {
+  if (!item || typeof item !== 'object') return false;
+  const f = item as Record<string, unknown>;
+  return (
+    typeof f.id === 'string' &&
+    typeof f.sku === 'string' &&
+    typeof f.name === 'string' &&
+    typeof f.borderWidthInches === 'number' &&
+    typeof f.pricePerRunningFootINR === 'number'
+  );
+}
+
+function isValidLead(item: unknown): item is CustomerLead {
+  if (!item || typeof item !== 'object') return false;
+  const l = item as Record<string, unknown>;
+  return (
+    typeof l.id === 'string' &&
+    typeof l.customerName === 'string' &&
+    typeof l.artworkTitle === 'string' &&
+    typeof l.totalPriceINR === 'number'
+  );
+}
+
+export function slugify(text: string): string {
+  return (
+    text
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'artwork'
+  );
+}
+
+function generateId(prefix: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+  }
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function ensureInitialized(): void {
+  if (readRaw(STORAGE_KEYS.CATALOG) === null) {
+    writeRaw(STORAGE_KEYS.CATALOG, JSON.stringify(SEED_ARTWORKS));
+  }
+  if (readRaw(STORAGE_KEYS.FRAMES) === null) {
+    writeRaw(STORAGE_KEYS.FRAMES, JSON.stringify(SEED_FRAMES));
+  }
+  if (readRaw(STORAGE_KEYS.LEADS) === null) {
+    writeRaw(STORAGE_KEYS.LEADS, JSON.stringify([]));
+  }
+  if (readRaw(STORAGE_KEYS.SETTINGS) === null) {
+    writeRaw(STORAGE_KEYS.SETTINGS, JSON.stringify(DEFAULT_ARTIST_SETTINGS));
+  }
+}
+
+export function getArtworks(): Artwork[] {
+  ensureInitialized();
+  const parsed = safeParseArray(readRaw(STORAGE_KEYS.CATALOG), isValidArtwork);
+  if (parsed === null) {
+    writeRaw(STORAGE_KEYS.CATALOG, JSON.stringify(SEED_ARTWORKS));
+    return [...SEED_ARTWORKS];
+  }
+  return parsed;
+}
+
+export function getArtworkBySlug(slug: string): Artwork | null {
+  const artworks = getArtworks();
+  return artworks.find((item) => item.slug === slug) ?? null;
+}
+
+export function saveArtwork(input: ArtworkCreateInput): Artwork {
+  const artworks = getArtworks();
+  const baseSlug = slugify(input.slug || input.title);
+  let uniqueSlug = baseSlug;
+  let suffix = 2;
+  while (artworks.some((a) => a.slug === uniqueSlug)) {
+    uniqueSlug = `${baseSlug}-${suffix++}`;
+  }
+
+  const newArtwork: Artwork = {
+    ...input,
+    id: input.id || generateId('art'),
+    slug: uniqueSlug,
+    widthInches: Math.max(1, Number(input.widthInches) || 12),
+    heightInches: Math.max(1, Number(input.heightInches) || 12),
+    depthInches: Math.max(0.05, Number(input.depthInches) || 1.5),
+    basePriceINR: Math.max(0, Math.round(Number(input.basePriceINR) || 0)),
+  };
+
+  const next = [newArtwork, ...artworks];
+  writeRaw(STORAGE_KEYS.CATALOG, JSON.stringify(next));
+  return newArtwork;
+}
+
+export function updateArtwork(id: string, patch: ArtworkUpdateInput): Artwork | null {
+  const artworks = getArtworks();
+  const idx = artworks.findIndex((a) => a.id === id);
+  if (idx === -1) return null;
+
+  const existing = artworks[idx];
+  const updated: Artwork = {
+    ...existing,
+    ...patch,
+    id: existing.id,
+  };
+  const next = [...artworks];
+  next[idx] = updated;
+  writeRaw(STORAGE_KEYS.CATALOG, JSON.stringify(next));
+  return updated;
+}
+
+export function deleteArtwork(id: string): boolean {
+  const artworks = getArtworks();
+  const next = artworks.filter((a) => a.id !== id);
+  if (next.length === artworks.length) return false;
+  writeRaw(STORAGE_KEYS.CATALOG, JSON.stringify(next));
+  return true;
+}
+
+export function getFrames(): FrameMolding[] {
+  ensureInitialized();
+  const parsed = safeParseArray(readRaw(STORAGE_KEYS.FRAMES), isValidFrame);
+  if (parsed === null) {
+    writeRaw(STORAGE_KEYS.FRAMES, JSON.stringify(SEED_FRAMES));
+    return [...SEED_FRAMES];
+  }
+  return parsed;
+}
+
+export function saveFrame(input: FrameCreateInput): FrameMolding {
+  const frames = getFrames();
+  const newFrame: FrameMolding = {
+    ...input,
+    id: input.id || generateId('frame'),
+    borderWidthInches: Math.max(0.25, Number(input.borderWidthInches) || 1),
+    depthInches: Math.max(0.25, Number(input.depthInches) || 1.25),
+    pricePerRunningFootINR: Math.max(0, Math.round(Number(input.pricePerRunningFootINR) || 0)),
+  };
+  const next = [...frames, newFrame];
+  writeRaw(STORAGE_KEYS.FRAMES, JSON.stringify(next));
+  return newFrame;
+}
+
+export function updateFrame(id: string, patch: FrameUpdateInput): FrameMolding | null {
+  const frames = getFrames();
+  const idx = frames.findIndex((f) => f.id === id);
+  if (idx === -1) return null;
+
+  const updated: FrameMolding = {
+    ...frames[idx],
+    ...patch,
+    id: frames[idx].id,
+  };
+  const next = [...frames];
+  next[idx] = updated;
+  writeRaw(STORAGE_KEYS.FRAMES, JSON.stringify(next));
+  return updated;
+}
+
+export function deleteFrame(id: string): boolean {
+  const frames = getFrames();
+  const next = frames.filter((f) => f.id !== id);
+  if (next.length === frames.length) return false;
+  writeRaw(STORAGE_KEYS.FRAMES, JSON.stringify(next));
+  return true;
+}
+
+export function getLeads(): CustomerLead[] {
+  ensureInitialized();
+  const parsed = safeParseArray(readRaw(STORAGE_KEYS.LEADS), isValidLead);
+  if (parsed === null) {
+    writeRaw(STORAGE_KEYS.LEADS, JSON.stringify([]));
+    return [];
+  }
+  return parsed.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export function saveLead(input: LeadCreateInput): CustomerLead {
+  const leads = getLeads();
+  const newLead: CustomerLead = {
+    ...input,
+    id: generateId('lead'),
+    createdAt: new Date().toISOString(),
+    status: 'new',
+  };
+  const next = [newLead, ...leads];
+  writeRaw(STORAGE_KEYS.LEADS, JSON.stringify(next));
+  return newLead;
+}
+
+export function updateLeadStatus(id: string, status: LeadStatus): CustomerLead | null {
+  const leads = getLeads();
+  const idx = leads.findIndex((l) => l.id === id);
+  if (idx === -1) return null;
+
+  const updated: CustomerLead = { ...leads[idx], status };
+  const next = [...leads];
+  next[idx] = updated;
+  writeRaw(STORAGE_KEYS.LEADS, JSON.stringify(next));
+  return updated;
+}
+
+function escapeCsvCell(value: string | number | undefined): string {
+  const str = value === undefined ? '' : String(value);
+  if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function exportLeads(format: 'json' | 'csv'): string {
+  const leads = getLeads();
+  if (format === 'json') {
+    return JSON.stringify(leads, null, 2);
+  }
+
+  const headers = [
+    'Lead ID',
+    'Created At',
+    'Status',
+    'Inquiry Type',
+    'Customer Name',
+    'Phone',
+    'Email',
+    'Artwork Title',
+    'Artwork Dimensions',
+    'Print Size',
+    'Selected Frame',
+    'Frame SKU',
+    'Matboard Width (in)',
+    'Matboard Color',
+    'Glazing',
+    'Artwork Price (INR)',
+    'Frame Cost (INR)',
+    'Mat Cost (INR)',
+    'Glazing Cost (INR)',
+    'Total Price (INR)',
+    'Notes',
+  ];
+
+  const rows = leads.map((lead) =>
+    [
+      lead.id,
+      lead.createdAt,
+      lead.status,
+      lead.inquiryType,
+      lead.customerName,
+      lead.phone,
+      lead.email,
+      lead.artworkTitle,
+      lead.artworkDimensions,
+      lead.printSize ?? '',
+      lead.selectedFrameName,
+      lead.selectedFrameSKU,
+      lead.matboardWidth,
+      lead.matboardColor,
+      lead.glazing,
+      lead.priceBreakdown.artworkBasePriceINR,
+      lead.priceBreakdown.frameCostINR,
+      lead.priceBreakdown.matCostINR,
+      lead.priceBreakdown.glazingCostINR,
+      lead.totalPriceINR,
+      lead.notes,
+    ]
+      .map(escapeCsvCell)
+      .join(',')
+  );
+
+  return [headers.join(','), ...rows].join('\r\n');
+}
+
+export function getArtistSettings(): ArtistSettings {
+  ensureInitialized();
+  const parsed = safeParseObject<ArtistSettings>(readRaw(STORAGE_KEYS.SETTINGS));
+  if (!parsed) {
+    writeRaw(STORAGE_KEYS.SETTINGS, JSON.stringify(DEFAULT_ARTIST_SETTINGS));
+    return { ...DEFAULT_ARTIST_SETTINGS };
+  }
+  const migratedArtistName =
+    !parsed.artistName || parsed.artistName === 'Atelier Portfolio'
+      ? DEFAULT_ARTIST_SETTINGS.artistName
+      : parsed.artistName;
+  return {
+    ...DEFAULT_ARTIST_SETTINGS,
+    ...parsed,
+    artistName: migratedArtistName,
+  };
+}
+
+export function updateArtistSettings(patch: Partial<ArtistSettings>): ArtistSettings {
+  const current = getArtistSettings();
+  const next: ArtistSettings = {
+    ...current,
+    ...patch,
+  };
+  writeRaw(STORAGE_KEYS.SETTINGS, JSON.stringify(next));
+  return next;
+}
+
+export const storageRepository: GalleryRepository = {
+  getArtworks,
+  getArtworkBySlug,
+  saveArtwork,
+  updateArtwork,
+  deleteArtwork,
+  getFrames,
+  saveFrame,
+  updateFrame,
+  deleteFrame,
+  getLeads,
+  saveLead,
+  updateLeadStatus,
+  exportLeads,
+  getArtistSettings,
+  updateArtistSettings,
+};

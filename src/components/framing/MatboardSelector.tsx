@@ -1,0 +1,108 @@
+import { Info } from 'lucide-react';
+import type { FrameMolding, MatboardColorId, MatboardWidthInches } from '../../types/framing';
+import { MATBOARD_COLOR_OPTIONS, MATBOARD_WIDTH_OPTIONS } from '../../utils/pricing';
+
+interface MatboardSelectorProps {
+  selectedFrame: FrameMolding | null;
+  matboardWidth: MatboardWidthInches;
+  matboardColor: MatboardColorId;
+  onWidthChange: (width: MatboardWidthInches) => void;
+  onColorChange: (color: MatboardColorId) => void;
+}
+
+export function MatboardSelector({
+  selectedFrame,
+  matboardWidth,
+  matboardColor,
+  onWidthChange,
+  onColorChange,
+}: MatboardSelectorProps) {
+  const isUnframed = selectedFrame === null;
+  const isFloater = Boolean(selectedFrame?.isFloater);
+  const disabled = isUnframed || isFloater;
+
+  return (
+    <section
+      aria-labelledby="step-matboard-heading"
+      className="space-y-3.5 border-t border-[#E7E3DC] pt-5"
+    >
+      <div className="flex items-baseline justify-between">
+        <h2
+          id="step-matboard-heading"
+          className="text-[10px] font-medium tracking-[0.22em] text-[#18181B] uppercase"
+        >
+          02 · Acid-Free Matboard
+        </h2>
+        <span className="text-[11px] text-[#77716A]">₹120 / sq. ft.</span>
+      </div>
+
+      {disabled && (
+        <div
+          role="note"
+          className="flex items-start gap-2.5 border-l-2 border-[#B08D57] bg-[#F3EFE7] px-3.5 py-2.5 text-xs leading-relaxed text-[#77716A]"
+        >
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B08D57]" />
+          <span>
+            {isFloater
+              ? 'Matboard is disabled for Canvas Floater frames—the stretched canvas floats inside a 0.25" shadow reveal.'
+              : 'Select a traditional frame moulding above to configure an archival matboard border.'}
+          </span>
+        </div>
+      )}
+
+      <div className={`grid grid-cols-3 gap-2 ${disabled ? 'opacity-45' : ''}`}>
+        {MATBOARD_WIDTH_OPTIONS.map((opt) => {
+          const active = !disabled && matboardWidth === opt.value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              disabled={disabled}
+              onClick={() => onWidthChange(opt.value)}
+              aria-pressed={active}
+              className={`border px-3 py-2 text-xs transition-colors ${
+                disabled
+                  ? 'cursor-not-allowed border-[#E7E3DC] bg-[#F4F0E8] text-[#77716A]'
+                  : active
+                    ? 'border-[#18181B] bg-[#18181B] text-[#FAF9F6]'
+                    : 'border-[#E7E3DC] bg-white text-[#18181B] hover:border-[#B08D57]'
+              }`}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {!disabled && matboardWidth > 0 && (
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          <span className="text-[10px] tracking-[0.18em] text-[#77716A] uppercase">
+            Board Tone
+          </span>
+          {MATBOARD_COLOR_OPTIONS.map((color) => {
+            const active = matboardColor === color.id;
+            return (
+              <button
+                key={color.id}
+                type="button"
+                onClick={() => onColorChange(color.id)}
+                aria-pressed={active}
+                className={`inline-flex items-center gap-2 border px-3 py-1.5 text-xs transition-colors ${
+                  active
+                    ? 'border-[#18181B] bg-white font-medium text-[#18181B]'
+                    : 'border-[#E7E3DC] bg-[#FAF9F6] text-[#77716A] hover:border-[#B08D57]'
+                }`}
+              >
+                <span
+                  className="h-3.5 w-3.5 border border-black/20"
+                  style={{ backgroundColor: color.hex }}
+                />
+                {color.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
