@@ -203,7 +203,7 @@ export function ArtworkFramePreview({
   const [loadedImage, setLoadedImage] = useState<HTMLImageElement | null>(null);
   const [containerSize, setContainerSize] = useState({ width: 640, height: 520 });
 
-  // Load image safely with cleanup
+  // Load image safely without forcing CORS headers (2D Canvas drawImage doesn't need CORS)
   useEffect(() => {
     let active = true;
     setLoadedImage(null);
@@ -215,23 +215,13 @@ export function ArtworkFramePreview({
     }
 
     const img = new Image();
-    img.crossOrigin = 'anonymous';
     img.onload = () => {
       if (active) {
         setLoadedImage(img);
       }
     };
     img.onerror = () => {
-      // Retry without crossOrigin if a user-provided image URL lacks CORS headers
-      if (!active) return;
-      const fallbackImg = new Image();
-      fallbackImg.onload = () => {
-        if (active) setLoadedImage(fallbackImg);
-      };
-      fallbackImg.onerror = () => {
-        if (active) setLoadedImage(null);
-      };
-      fallbackImg.src = artwork.imageUrl;
+      if (active) setLoadedImage(null);
     };
     img.src = artwork.imageUrl;
 
@@ -442,6 +432,10 @@ export function ArtworkFramePreview({
         ctx.strokeStyle = '#FDFBF7';
         ctx.lineWidth = Math.max(1, bevelPx * 0.45);
         ctx.strokeRect(artX - 0.5, artY - 0.5, artW + 1, artH + 1);
+      } else {
+        // Fill neutral archival backing inside non-matted frame opening
+        ctx.fillStyle = '#F2EEE6';
+        ctx.fillRect(ix0, iy0, ix1 - ix0, iy1 - iy0);
       }
     }
 
@@ -530,7 +524,7 @@ export function ArtworkFramePreview({
   return (
     <div
       ref={containerRef}
-      className={`relative h-[340px] w-full overflow-hidden border border-[#E7E3DC] bg-[#F2EEE6] sm:h-[480px] lg:h-[540px] ${className}`}
+      className={`relative h-[340px] w-full min-w-0 max-w-full overflow-hidden border border-[#E7E3DC] bg-[#F2EEE6] sm:h-[460px] lg:h-[540px] ${className}`}
     >
       <canvas
         ref={canvasRef}

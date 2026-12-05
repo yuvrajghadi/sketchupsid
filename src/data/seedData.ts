@@ -4,6 +4,25 @@ import type { ArtistSettings } from '../types/settings';
 
 export const SEED_ARTWORKS: Artwork[] = [
   {
+    id: 'art-sketchupsid-shivaji',
+    title: 'Chhatrapati Shivaji Maharaj',
+    slug: 'chhatrapati-shivaji-maharaj',
+    artistName: 'sketchupsid',
+    medium: 'Acrylic on Canvas',
+    year: 2025,
+    widthInches: 16,
+    heightInches: 20,
+    depthInches: 0.75,
+    basePriceINR: 25000,
+    status: 'available',
+    isStretchedCanvas: true,
+    featured: true,
+    imageUrl: '/artworks/shivaji-maharaj.jpg',
+    description:
+      'Original hand-painted portrait of Chhatrapati Shivaji Maharaj set inside a deep cobalt-blue oval framed by intricate scrollwork and lotus spandrel motifs on stretched canvas.',
+    provenance: 'Original studio work by sketchupsid.',
+  },
+  {
     id: 'art-solstice-estuary',
     title: 'Solstice Over the Estuary',
     slug: 'solstice-over-the-estuary',

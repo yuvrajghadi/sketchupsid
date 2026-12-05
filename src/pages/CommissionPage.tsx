@@ -73,25 +73,30 @@ export function CommissionPage() {
   };
 
   return (
-    <div className="gallery-fade-in mx-auto max-w-[1160px] px-5 py-14 sm:px-8 sm:py-20 lg:px-12">
+    <div className="gallery-fade-in mx-auto max-w-[1200px] px-5 py-14 sm:px-8 sm:py-20 lg:px-12">
       <div className="grid gap-14 lg:grid-cols-12 lg:items-start">
         <div className="lg:col-span-5">
-          <p className="text-[10px] tracking-[0.26em] text-[#B08D57] uppercase">
+          <p className="font-mono text-[10px] tracking-[0.26em] text-[#E34832] uppercase">
             Bespoke Studio Works
           </p>
-          <h1 className="font-display mt-3 text-4xl leading-[1.1] font-light text-[#18181B] sm:text-5xl">
+          <h1 className="font-serif mt-3 text-4xl leading-[1.06] font-light text-[#171717] sm:text-6xl">
             Private Commissions
           </h1>
-          <p className="mt-5 text-sm leading-[1.85] text-[#77716A]">
+          <p className="font-hand mt-2 text-2xl text-[#244FDC]">
+            collaborative works tailored to a room &amp; light
+          </p>
+          <p className="mt-5 text-sm leading-[1.85] text-[#171717]/75">
             Share your preferred dimensions, architectural setting, and tonal direction. Every
             commission brief is recorded directly for the artist and can be continued seamlessly
             over WhatsApp.
           </p>
 
-          <div className="mt-8 space-y-4 border-t border-[#E7E3DC] pt-6 text-xs text-[#77716A]">
+          <div className="mt-8 space-y-4 border-t border-[#171717]/20 pt-6 text-xs text-[#171717]/70">
             <div>
-              <span className="tracking-[0.18em] text-[#18181B] uppercase">Process</span>
-              <p className="mt-1 leading-relaxed">
+              <span className="font-mono tracking-[0.18em] text-[#171717] uppercase">
+                Studio Dialogue
+              </span>
+              <p className="mt-1.5 leading-relaxed">
                 Initial study &amp; palette dialogue → Canvas sizing confirmation → Progress studio
                 photographs → Unframed or custom-framed delivery.
               </p>
@@ -99,29 +104,29 @@ export function CommissionPage() {
           </div>
         </div>
 
-        <div className="border-t border-[#E7E3DC] pt-8 lg:col-span-7 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-12">
+        <div className="border-t border-[#171717]/20 pt-8 lg:col-span-7 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-12">
           {submittedId ? (
             <div className="space-y-5">
-              <div className="flex items-center gap-2.5 text-[#18181B]">
-                <CheckCircle2 className="h-5 w-5 text-[#B08D57]" />
-                <h2 className="font-display text-3xl font-light">Commission Brief Recorded</h2>
+              <div className="flex items-center gap-2.5 text-[#171717]">
+                <CheckCircle2 className="h-5 w-5 text-[#244FDC]" />
+                <h2 className="font-serif text-3xl font-light">Commission Brief Recorded</h2>
               </div>
-              <p className="text-sm text-[#77716A]">
-                Reference ID: <span className="font-mono text-[#18181B]">{submittedId}</span>
+              <p className="font-mono text-sm text-[#171717]/70">
+                Reference ID: <span className="text-[#171717]">{submittedId}</span>
               </p>
               {submittedUrl && (
                 <a
                   href={submittedUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-2 bg-[#18181B] px-6 py-3.5 text-[11px] font-medium tracking-[0.2em] text-[#FAF9F6] uppercase transition-colors hover:bg-[#B08D57]"
+                  className="inline-flex items-center gap-2 bg-[#171717] px-6 py-3.5 font-mono text-[11px] font-medium tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#E34832]"
                 >
                   <MessageCircle className="h-4 w-4" />
                   Open WhatsApp Conversation
                 </a>
               )}
               {whatsappMissing && (
-                <div className="border-l-2 border-[#B08D57] bg-[#F3EFE7] p-4 text-xs text-[#77716A]">
+                <div className="border-l-2 border-[#E9C943] bg-[#E8DFD0] p-4 text-xs text-[#171717]">
                   Studio WhatsApp number is not yet configured in Admin Settings. Your inquiry has
                   still been saved in the Studio Archive Admin leads log.
                 </div>
@@ -135,7 +140,7 @@ export function CommissionPage() {
                   setEmail('');
                   setNotes('');
                 }}
-                className="block text-[11px] tracking-[0.16em] text-[#77716A] uppercase underline underline-offset-4 hover:text-[#18181B]"
+                className="block font-mono text-[11px] tracking-[0.16em] text-[#171717]/70 uppercase underline underline-offset-4 hover:text-[#E34832]"
               >
                 Submit another brief
               </button>
@@ -143,13 +148,13 @@ export function CommissionPage() {
           ) : (
             <form onSubmit={handleSubmit} className="space-y-6">
               {error && (
-                <p className="border-l-2 border-red-600 bg-red-50 px-3.5 py-2 text-xs text-red-700">
+                <p className="border-l-2 border-[#E34832] bg-white px-3.5 py-2 text-xs text-[#E34832]">
                   {error}
                 </p>
               )}
               <div className="grid gap-6 sm:grid-cols-2">
                 <div>
-                  <label className="block text-[10px] tracking-[0.2em] text-[#77716A] uppercase">
+                  <label className="block font-mono text-[10px] tracking-[0.2em] text-[#171717]/70 uppercase">
                     Full Name *
                   </label>
                   <input
@@ -157,12 +162,12 @@ export function CommissionPage() {
                     required
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
-                    className="mt-2 w-full border-b border-[#D5CEC2] bg-transparent py-2.5 text-sm text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                    className="mt-2 w-full border-b border-[#171717]/30 bg-transparent py-2.5 text-sm text-[#171717] focus:border-[#E34832] focus:outline-none"
                     placeholder="Your name"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] tracking-[0.2em] text-[#77716A] uppercase">
+                  <label className="block font-mono text-[10px] tracking-[0.2em] text-[#171717]/70 uppercase">
                     Phone / WhatsApp *
                   </label>
                   <input
@@ -170,7 +175,7 @@ export function CommissionPage() {
                     required
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    className="mt-2 w-full border-b border-[#D5CEC2] bg-transparent py-2.5 text-sm text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                    className="mt-2 w-full border-b border-[#171717]/30 bg-transparent py-2.5 text-sm text-[#171717] focus:border-[#E34832] focus:outline-none"
                     placeholder="+91 ..."
                   />
                 </div>
@@ -178,25 +183,25 @@ export function CommissionPage() {
 
               <div className="grid gap-6 sm:grid-cols-3">
                 <div>
-                  <label className="block text-[10px] tracking-[0.2em] text-[#77716A] uppercase">
+                  <label className="block font-mono text-[10px] tracking-[0.2em] text-[#171717]/70 uppercase">
                     Email (Optional)
                   </label>
                   <input
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="mt-2 w-full border-b border-[#D5CEC2] bg-transparent py-2.5 text-sm text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                    className="mt-2 w-full border-b border-[#171717]/30 bg-transparent py-2.5 text-sm text-[#171717] focus:border-[#244FDC] focus:outline-none"
                     placeholder="collector@domain.com"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] tracking-[0.2em] text-[#77716A] uppercase">
+                  <label className="block font-mono text-[10px] tracking-[0.2em] text-[#171717]/70 uppercase">
                     Preferred Medium
                   </label>
                   <select
                     value={preferredMedium}
                     onChange={(e) => setPreferredMedium(e.target.value)}
-                    className="mt-2 w-full border-b border-[#D5CEC2] bg-transparent py-2.5 text-sm text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                    className="mt-2 w-full border-b border-[#171717]/30 bg-transparent py-2.5 text-sm text-[#171717] focus:border-[#244FDC] focus:outline-none"
                   >
                     <option>Oil on Canvas</option>
                     <option>Acrylic on Canvas</option>
@@ -205,35 +210,35 @@ export function CommissionPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[10px] tracking-[0.2em] text-[#77716A] uppercase">
+                  <label className="block font-mono text-[10px] tracking-[0.2em] text-[#171717]/70 uppercase">
                     Dimensions
                   </label>
                   <input
                     type="text"
                     value={dimensions}
                     onChange={(e) => setDimensions(e.target.value)}
-                    className="mt-2 w-full border-b border-[#D5CEC2] bg-transparent py-2.5 text-sm text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                    className="mt-2 w-full border-b border-[#171717]/30 bg-transparent py-2.5 text-sm text-[#171717] focus:border-[#244FDC] focus:outline-none"
                     placeholder='e.g. 48" × 36"'
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[10px] tracking-[0.2em] text-[#77716A] uppercase">
+                <label className="block font-mono text-[10px] tracking-[0.2em] text-[#171717]/70 uppercase">
                   Vision, Palette &amp; Space Notes
                 </label>
                 <textarea
                   rows={4}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  className="mt-2 w-full border border-[#E7E3DC] bg-white px-4 py-3 text-sm text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                  className="mt-2 w-full border border-[#171717]/20 bg-white/85 px-4 py-3 text-sm text-[#171717] focus:border-[#171717] focus:outline-none"
                   placeholder="Describe your space, natural lighting, reference works from the archive, or framing preference..."
                 />
               </div>
 
               <button
                 type="submit"
-                className="inline-flex items-center gap-2.5 bg-[#18181B] px-7 py-4 text-[11px] font-medium tracking-[0.2em] text-[#FAF9F6] uppercase transition-colors hover:bg-[#B08D57]"
+                className="inline-flex items-center gap-2.5 bg-[#171717] px-7 py-4 font-mono text-[11px] font-medium tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#E34832]"
               >
                 <MessageCircle className="h-4 w-4" />
                 Save &amp; Continue on WhatsApp

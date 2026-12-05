@@ -10,7 +10,7 @@ import { AdminPage } from './pages/AdminPage';
 export function App() {
   return (
     <BrowserRouter>
-      <div className="flex min-h-screen flex-col bg-[#FAF9F6] text-[#18181B]">
+      <div className="flex min-h-screen flex-col bg-[#F4EBDD] text-[#171717]">
         <Header />
         <main className="flex-1">
           <Routes>

@@ -99,18 +99,18 @@ export function InquiryModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#171717]/65 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="inquiry-modal-title"
     >
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto border border-[#E7E3DC] bg-[#FAF9F6] p-6 shadow-2xl sm:p-7">
-        <div className="flex items-start justify-between gap-4 border-b border-[#E7E3DC] pb-4">
+      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto border border-[#171717] bg-[#F4EBDD] p-6 shadow-2xl sm:p-7">
+        <div className="flex items-start justify-between gap-4 border-b border-[#171717]/20 pb-4">
           <div>
-            <p className="text-[11px] tracking-[0.18em] text-[#B08D57] uppercase">
+            <p className="font-mono text-[10px] tracking-[0.2em] text-[#E34832] uppercase">
               {isSold ? 'Commission / Print Inquiry' : 'Artwork Acquisition Inquiry'}
             </p>
-            <h2 id="inquiry-modal-title" className="font-editorial mt-1 text-2xl text-[#18181B]">
+            <h2 id="inquiry-modal-title" className="font-serif mt-1 text-3xl text-[#171717]">
               {artwork.title}
             </h2>
           </div>
@@ -118,30 +118,30 @@ export function InquiryModal({
             type="button"
             onClick={handleClose}
             aria-label="Close inquiry modal"
-            className="border border-[#E7E3DC] bg-white p-1.5 text-[#77716A] hover:text-[#18181B]"
+            className="border border-[#171717]/25 bg-[#F4EBDD] p-1.5 text-[#171717] hover:border-[#171717]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Summary Strip — Separates Artwork Price from Optional Framing */}
-        <div className="mt-4 space-y-1.5 border border-[#E7E3DC] bg-white p-4 text-xs">
+        {/* Summary Strip */}
+        <div className="mt-4 space-y-1.5 border border-[#171717]/15 bg-[#E8DFD0] p-4 text-xs">
           <div className="flex justify-between">
-            <span className="text-[#77716A]">Work</span>
-            <span className="font-medium text-[#18181B]">
+            <span className="text-[#171717]/70">Work</span>
+            <span className="font-medium text-[#171717]">
               {selectedPrintLabel ? `Print · ${selectedPrintLabel}` : `Original (${artwork.medium})`}
             </span>
           </div>
           <div className="flex justify-between">
-            <span className="text-[#77716A]">Artwork Dimensions</span>
-            <span className="font-medium text-[#18181B]">
+            <span className="text-[#171717]/70">Dimensions</span>
+            <span className="font-mono text-[#171717]">
               {formatDimensions(artWidthInches, artHeightInches)}
             </span>
           </div>
           {!isSold && (
             <div className="flex justify-between">
-              <span className="text-[#77716A]">Original Artwork Price</span>
-              <span className="font-medium text-[#18181B]">
+              <span className="text-[#171717]/70">Original Artwork Price</span>
+              <span className="font-mono text-[#171717]">
                 {formatINR(breakdown.artworkBasePriceINR)}
               </span>
             </div>
@@ -149,51 +149,51 @@ export function InquiryModal({
 
           {isFramed ? (
             <>
-              <div className="flex justify-between border-t border-[#E7E3DC] pt-1.5">
-                <span className="text-[#77716A]">
+              <div className="flex justify-between border-t border-[#171717]/15 pt-1.5">
+                <span className="text-[#171717]/70">
                   Optional Frame ({selectedFrame.name} · {selectedFrame.sku})
                 </span>
-                <span className="font-medium text-[#18181B]">
+                <span className="font-mono text-[#171717]">
                   {formatINR(breakdown.frameCostINR)}
                 </span>
               </div>
               {effectiveMat > 0 && (
                 <div className="flex justify-between">
-                  <span className="text-[#77716A]">
+                  <span className="text-[#171717]/70">
                     Optional Matboard ({effectiveMat}&quot; {matboardColorLabel})
                   </span>
-                  <span className="font-medium text-[#18181B]">
+                  <span className="font-mono text-[#171717]">
                     {formatINR(breakdown.matCostINR)}
                   </span>
                 </div>
               )}
               {breakdown.glazingCostINR > 0 && (
                 <div className="flex justify-between">
-                  <span className="text-[#77716A]">Optional Glazing ({glazingLabel})</span>
-                  <span className="font-medium text-[#18181B]">
+                  <span className="text-[#171717]/70">Optional Glazing ({glazingLabel})</span>
+                  <span className="font-mono text-[#171717]">
                     {formatINR(breakdown.glazingCostINR)}
                   </span>
                 </div>
               )}
               <div className="flex justify-between">
-                <span className="text-[#77716A]">Outer Framed Size</span>
-                <span className="font-medium text-[#18181B]">
+                <span className="text-[#171717]/70">Outer Framed Size</span>
+                <span className="font-mono text-[#171717]">
                   {formatDimensions(breakdown.outerWidthInches, breakdown.outerHeightInches)}
                 </span>
               </div>
             </>
           ) : (
             <div className="flex justify-between">
-              <span className="text-[#77716A]">Framing</span>
-              <span className="text-[#18181B]">Unframed (Artwork Only)</span>
+              <span className="text-[#171717]/70">Framing</span>
+              <span className="font-mono text-[#171717]">Unframed (Artwork Only)</span>
             </div>
           )}
 
-          <div className="flex justify-between border-t border-[#E7E3DC] pt-2 text-sm">
-            <span className="font-medium text-[#18181B]">
+          <div className="flex justify-between border-t border-[#171717]/20 pt-2 text-sm">
+            <span className="font-medium text-[#171717]">
               {isSold ? 'Estimated Reference' : 'Total Price'}
             </span>
-            <span className="font-editorial text-lg font-medium text-[#18181B]">
+            <span className="font-serif text-xl font-medium text-[#171717]">
               {formatINR(breakdown.totalPriceINR)}
             </span>
           </div>
@@ -201,12 +201,12 @@ export function InquiryModal({
 
         {savedLead ? (
           <div className="mt-5 space-y-4">
-            <div className="flex items-start gap-2.5 border border-[#B08D57]/40 bg-white p-4">
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#B08D57]" />
+            <div className="flex items-start gap-2.5 border border-[#171717]/20 bg-white p-4">
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#244FDC]" />
               <div className="text-sm">
-                <p className="font-medium text-[#18181B]">Inquiry &amp; Quotation Saved</p>
-                <p className="mt-1 text-xs text-[#77716A]">
-                  Reference ID: <span className="font-mono text-[#18181B]">{savedLead.id}</span>
+                <p className="font-medium text-[#171717]">Inquiry &amp; Quotation Saved</p>
+                <p className="mt-1 font-mono text-xs text-[#171717]/70">
+                  Reference ID: <span className="text-[#171717]">{savedLead.id}</span>
                 </p>
               </div>
             </div>
@@ -216,23 +216,23 @@ export function InquiryModal({
                 href={waUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="flex w-full items-center justify-center gap-2 bg-[#18181B] px-5 py-3.5 text-xs font-medium tracking-[0.16em] text-[#FAF9F6] uppercase hover:bg-[#B08D57]"
+                className="flex w-full items-center justify-center gap-2 bg-[#171717] px-5 py-3.5 font-mono text-[11px] font-medium tracking-[0.18em] text-[#F4EBDD] uppercase hover:bg-[#E34832]"
               >
                 <MessageCircle className="h-4 w-4" />
                 Open WhatsApp Chat
               </a>
             ) : (
-              <div className="flex items-start gap-2.5 border border-amber-300 bg-amber-50 p-4 text-xs leading-relaxed text-amber-900">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div className="flex items-start gap-2.5 border-l-2 border-[#E9C943] bg-[#E8DFD0] p-4 text-xs leading-relaxed text-[#171717]">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#E34832]" />
                 <div>
                   <p className="font-medium">Artist WhatsApp Number Not Configured</p>
-                  <p className="mt-1">
+                  <p className="mt-1 text-[#171717]/80">
                     Your inquiry has been saved locally in the Admin Leads log. To enable
                     one-click WhatsApp dispatch, configure the studio WhatsApp number in{' '}
                     <Link
                       to="/admin"
                       onClick={handleClose}
-                      className="font-medium underline underline-offset-2"
+                      className="font-medium text-[#244FDC] underline underline-offset-2"
                     >
                       Admin → Settings
                     </Link>
@@ -245,7 +245,7 @@ export function InquiryModal({
             <button
               type="button"
               onClick={handleClose}
-              className="w-full border border-[#E7E3DC] bg-white py-2.5 text-xs tracking-[0.14em] text-[#18181B] uppercase hover:border-[#18181B]"
+              className="w-full border border-[#171717]/25 bg-white py-2.5 font-mono text-xs tracking-[0.16em] text-[#171717] uppercase hover:border-[#171717]"
             >
               Done
             </button>
@@ -253,12 +253,12 @@ export function InquiryModal({
         ) : (
           <form onSubmit={handleSubmit} className="mt-5 space-y-4">
             {error && (
-              <p className="border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              <p className="border-l-2 border-[#E34832] bg-white px-3 py-2 text-xs text-[#E34832]">
                 {error}
               </p>
             )}
             <div>
-              <label className="block text-xs font-medium tracking-[0.12em] text-[#77716A] uppercase">
+              <label className="block font-mono text-[10px] tracking-[0.16em] text-[#171717]/75 uppercase">
                 Your Name *
               </label>
               <input
@@ -267,12 +267,12 @@ export function InquiryModal({
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
                 placeholder="e.g. Ananya Sharma"
-                className="mt-1.5 w-full border border-[#E7E3DC] bg-white px-3.5 py-2.5 text-sm text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                className="mt-1.5 w-full border border-[#171717]/25 bg-white px-3.5 py-2.5 text-sm text-[#171717] focus:border-[#171717] focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium tracking-[0.12em] text-[#77716A] uppercase">
+              <label className="block font-mono text-[10px] tracking-[0.16em] text-[#171717]/75 uppercase">
                 Phone / WhatsApp Number *
               </label>
               <input
@@ -281,12 +281,12 @@ export function InquiryModal({
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="e.g. +91 98XXXXXXXX"
-                className="mt-1.5 w-full border border-[#E7E3DC] bg-white px-3.5 py-2.5 text-sm text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                className="mt-1.5 w-full border border-[#171717]/25 bg-white px-3.5 py-2.5 text-sm text-[#171717] focus:border-[#171717] focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium tracking-[0.12em] text-[#77716A] uppercase">
+              <label className="block font-mono text-[10px] tracking-[0.16em] text-[#171717]/75 uppercase">
                 Email (Optional)
               </label>
               <input
@@ -294,12 +294,12 @@ export function InquiryModal({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="collector@domain.com"
-                className="mt-1.5 w-full border border-[#E7E3DC] bg-white px-3.5 py-2.5 text-sm text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                className="mt-1.5 w-full border border-[#171717]/25 bg-white px-3.5 py-2.5 text-sm text-[#171717] focus:border-[#171717] focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium tracking-[0.12em] text-[#77716A] uppercase">
+              <label className="block font-mono text-[10px] tracking-[0.16em] text-[#171717]/75 uppercase">
                 Additional Notes (Optional)
               </label>
               <textarea
@@ -311,13 +311,13 @@ export function InquiryModal({
                     ? 'Specify desired dimensions or preferred medium for a similar commission...'
                     : 'Delivery city, hanging preferences, or viewing requests...'
                 }
-                className="mt-1.5 w-full border border-[#E7E3DC] bg-white px-3.5 py-2.5 text-sm text-[#18181B] focus:border-[#18181B] focus:outline-none"
+                className="mt-1.5 w-full border border-[#171717]/25 bg-white px-3.5 py-2.5 text-sm text-[#171717] focus:border-[#171717] focus:outline-none"
               />
             </div>
 
             <button
               type="submit"
-              className="flex w-full items-center justify-center gap-2 bg-[#18181B] px-5 py-3.5 text-xs font-medium tracking-[0.16em] text-[#FAF9F6] uppercase transition-colors hover:bg-[#B08D57]"
+              className="flex w-full items-center justify-center gap-2 bg-[#171717] px-5 py-3.5 font-mono text-[11px] font-medium tracking-[0.18em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#E34832]"
             >
               <MessageCircle className="h-4 w-4" />
               Save Inquiry &amp; Proceed to WhatsApp

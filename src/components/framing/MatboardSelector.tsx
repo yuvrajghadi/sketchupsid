@@ -24,24 +24,24 @@ export function MatboardSelector({
   return (
     <section
       aria-labelledby="step-matboard-heading"
-      className="space-y-3.5 border-t border-[#E7E3DC] pt-5"
+      className="space-y-3.5 border-t border-[#171717]/15 pt-5"
     >
       <div className="flex items-baseline justify-between">
         <h2
           id="step-matboard-heading"
-          className="text-[10px] font-medium tracking-[0.22em] text-[#18181B] uppercase"
+          className="font-mono text-[10px] font-medium tracking-[0.22em] text-[#171717] uppercase"
         >
           02 · Acid-Free Matboard
         </h2>
-        <span className="text-[11px] text-[#77716A]">₹120 / sq. ft.</span>
+        <span className="font-mono text-[10px] text-[#A7A19A]">₹120 / SQ.FT</span>
       </div>
 
       {disabled && (
         <div
           role="note"
-          className="flex items-start gap-2.5 border-l-2 border-[#B08D57] bg-[#F3EFE7] px-3.5 py-2.5 text-xs leading-relaxed text-[#77716A]"
+          className="flex items-start gap-2.5 border-l-2 border-[#E9C943] bg-[#E8DFD0] px-3.5 py-2.5 text-xs leading-relaxed text-[#171717]/80"
         >
-          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B08D57]" />
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#171717]" />
           <span>
             {isFloater
               ? 'Matboard is disabled for Canvas Floater frames—the stretched canvas floats inside a 0.25" shadow reveal.'
@@ -60,12 +60,12 @@ export function MatboardSelector({
               disabled={disabled}
               onClick={() => onWidthChange(opt.value)}
               aria-pressed={active}
-              className={`border px-3 py-2 text-xs transition-colors ${
+              className={`border px-3 py-2 font-mono text-[11px] uppercase transition-colors ${
                 disabled
-                  ? 'cursor-not-allowed border-[#E7E3DC] bg-[#F4F0E8] text-[#77716A]'
+                  ? 'cursor-not-allowed border-[#171717]/15 bg-[#E8DFD0] text-[#A7A19A]'
                   : active
-                    ? 'border-[#18181B] bg-[#18181B] text-[#FAF9F6]'
-                    : 'border-[#E7E3DC] bg-white text-[#18181B] hover:border-[#B08D57]'
+                    ? 'border-[#171717] bg-[#171717] text-[#F4EBDD]'
+                    : 'border-[#171717]/20 bg-[#F4EBDD]/60 text-[#171717] hover:border-[#244FDC]'
               }`}
             >
               {opt.label}
@@ -76,7 +76,7 @@ export function MatboardSelector({
 
       {!disabled && matboardWidth > 0 && (
         <div className="flex flex-wrap items-center gap-3 pt-1">
-          <span className="text-[10px] tracking-[0.18em] text-[#77716A] uppercase">
+          <span className="font-mono text-[10px] tracking-[0.18em] text-[#A7A19A] uppercase">
             Board Tone
           </span>
           {MATBOARD_COLOR_OPTIONS.map((color) => {
@@ -89,12 +89,12 @@ export function MatboardSelector({
                 aria-pressed={active}
                 className={`inline-flex items-center gap-2 border px-3 py-1.5 text-xs transition-colors ${
                   active
-                    ? 'border-[#18181B] bg-white font-medium text-[#18181B]'
-                    : 'border-[#E7E3DC] bg-[#FAF9F6] text-[#77716A] hover:border-[#B08D57]'
+                    ? 'border-[#171717] bg-white font-medium text-[#171717]'
+                    : 'border-[#171717]/20 bg-[#F4EBDD]/60 text-[#171717]/75 hover:border-[#244FDC]'
                 }`}
               >
                 <span
-                  className="h-3.5 w-3.5 border border-black/20"
+                  className="h-3.5 w-3.5 border border-black/25"
                   style={{ backgroundColor: color.hex }}
                 />
                 {color.label}

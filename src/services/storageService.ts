@@ -161,12 +161,29 @@ function ensureInitialized(): void {
   }
 }
 
+const USER_ARTWORK_MIGRATION_KEY = 'art_gallery_sketchupsid_v1_added';
+
 export function getArtworks(): Artwork[] {
   ensureInitialized();
   const parsed = safeParseArray(readRaw(STORAGE_KEYS.CATALOG), isValidArtwork);
   if (parsed === null) {
     writeRaw(STORAGE_KEYS.CATALOG, JSON.stringify(SEED_ARTWORKS));
+    writeRaw(USER_ARTWORK_MIGRATION_KEY, '1');
     return [...SEED_ARTWORKS];
+  }
+  const userArtwork = SEED_ARTWORKS[0];
+  if (
+    userArtwork &&
+    readRaw(USER_ARTWORK_MIGRATION_KEY) === null &&
+    !parsed.some((a) => a.id === userArtwork.id)
+  ) {
+    const migrated = [userArtwork, ...parsed];
+    writeRaw(STORAGE_KEYS.CATALOG, JSON.stringify(migrated));
+    writeRaw(USER_ARTWORK_MIGRATION_KEY, '1');
+    return migrated;
+  }
+  if (readRaw(USER_ARTWORK_MIGRATION_KEY) === null) {
+    writeRaw(USER_ARTWORK_MIGRATION_KEY, '1');
   }
   return parsed;
 }

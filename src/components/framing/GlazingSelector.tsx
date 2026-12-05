@@ -21,34 +21,34 @@ export function GlazingSelector({
   return (
     <section
       aria-labelledby="step-glazing-heading"
-      className="space-y-3.5 border-t border-[#E7E3DC] pt-5"
+      className="space-y-3.5 border-t border-[#171717]/15 pt-5"
     >
       <div className="flex items-baseline justify-between">
         <h2
           id="step-glazing-heading"
-          className="text-[10px] font-medium tracking-[0.22em] text-[#18181B] uppercase"
+          className="font-mono text-[10px] font-medium tracking-[0.22em] text-[#171717] uppercase"
         >
           03 · Conservation Glazing
         </h2>
-        <span className="text-[11px] text-[#77716A]">UV Shielding</span>
+        <span className="font-mono text-[10px] text-[#A7A19A]">UV SHIELDING</span>
       </div>
 
       {isStretchedCanvas && (
         <div
           role="note"
-          className="flex items-start gap-2.5 border-l-2 border-[#B08D57] bg-[#F3EFE7] px-3.5 py-2.5 text-xs leading-relaxed text-[#77716A]"
+          className="flex items-start gap-2.5 border-l-2 border-[#244FDC] bg-[#E8DFD0] px-3.5 py-2.5 text-xs leading-relaxed text-[#171717]/80"
         >
-          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B08D57]" />
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#244FDC]" />
           <span>
-            Stretched oil and acrylic canvases are varnished to breathe and preserve surface
+            Stretched oil and acrylic canvases are varnished to breathe and preserve physical
             brushwork—<strong>Open Canvas / No Glass</strong> is typically preferred unless
-            protecting against high humidity.
+            displaying in high-humidity environments.
           </span>
         </div>
       )}
 
       {isUnframed && (
-        <p className="text-xs text-[#77716A]">
+        <p className="text-xs text-[#171717]/65">
           Select a frame moulding to add optical acrylic or anti-reflective museum glass.
         </p>
       )}
@@ -67,19 +67,19 @@ export function GlazingSelector({
               aria-pressed={active}
               className={`flex w-full items-start justify-between gap-4 border px-4 py-3 text-left transition-colors ${
                 disabled
-                  ? 'cursor-not-allowed border-[#E7E3DC] bg-[#F4F0E8]'
+                  ? 'cursor-not-allowed border-[#171717]/15 bg-[#E8DFD0]'
                   : active
-                    ? 'border-[#18181B] bg-white'
-                    : 'border-[#E7E3DC] bg-[#FAF9F6] hover:border-[#B08D57]'
+                    ? 'border-[#171717] bg-white ring-1 ring-[#171717]'
+                    : 'border-[#171717]/15 bg-[#F4EBDD]/60 hover:border-[#244FDC]'
               }`}
             >
               <div>
-                <p className="text-xs font-medium text-[#18181B]">{option.label}</p>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-[#77716A]">
+                <p className="text-xs font-medium text-[#171717]">{option.label}</p>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-[#171717]/65">
                   {option.description}
                 </p>
               </div>
-              <span className="shrink-0 text-xs text-[#18181B]">
+              <span className="shrink-0 font-mono text-xs text-[#171717]">
                 {option.ratePerSqFtINR === 0 ? '₹0' : `${formatINR(option.ratePerSqFtINR)}/sq.ft`}
               </span>
             </button>

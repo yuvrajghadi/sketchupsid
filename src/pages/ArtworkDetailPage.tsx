@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   Box,
   Eye,
-  Frame,
   Home,
   MessageCircle,
   Sparkles,
@@ -36,10 +35,10 @@ const LazyFrame3DViewer = lazy(() =>
 
 type PreviewMode = '2d' | '3d' | 'room';
 
-const STATUS_COPY = {
-  available: 'Available Original',
-  sold: 'Sold · Private Collection',
-  print_edition: 'Signed Archival Edition',
+const STATUS_META = {
+  available: { label: 'Available Original', dot: 'bg-[#E34832]', text: 'text-[#E34832]' },
+  sold: { label: 'Sold · Private Collection', dot: 'bg-[#A7A19A]', text: 'text-[#A7A19A]' },
+  print_edition: { label: 'Signed Archival Edition', dot: 'bg-[#244FDC]', text: 'text-[#244FDC]' },
 } as const;
 
 export function ArtworkDetailPage() {
@@ -149,13 +148,13 @@ export function ArtworkDetailPage() {
   if (!artwork) {
     return (
       <div className="mx-auto max-w-3xl px-5 py-24 text-center">
-        <h1 className="font-display text-4xl font-light text-[#18181B]">Artwork Not Found</h1>
-        <p className="mt-3 text-sm text-[#77716A]">
+        <h1 className="font-serif text-4xl font-light text-[#171717]">Artwork Not Found</h1>
+        <p className="mt-3 text-sm text-[#171717]/70">
           This work may have been moved or removed from the studio archive.
         </p>
         <Link
           to="/"
-          className="mt-8 inline-flex items-center gap-2 border-b border-[#18181B] pb-1 text-[11px] tracking-[0.2em] uppercase hover:border-[#B08D57]"
+          className="mt-8 inline-flex items-center gap-2 border-b-2 border-[#E34832] pb-1 font-mono text-[11px] tracking-[0.2em] uppercase"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Return to Gallery
@@ -167,6 +166,7 @@ export function ArtworkDetailPage() {
   const glazingOption = getGlazingOption(glazingId);
   const matColorOption = getMatboardColor(matboardColor);
   const isSold = artwork.status === 'sold';
+  const statusInfo = STATUS_META[artwork.status];
 
   const openFramingStudio = () => {
     const next = new URLSearchParams(searchParams);
@@ -202,14 +202,14 @@ export function ArtworkDetailPage() {
   };
 
   return (
-    <div className="gallery-fade-in mx-auto max-w-[1380px] px-5 pt-6 pb-28 sm:px-8 lg:px-12 lg:py-10">
-      {/* Minimalist Top Bar */}
-      <div className="mb-8 flex flex-wrap items-center justify-between gap-3 border-b border-[#E7E3DC] pb-4">
+    <div className="gallery-fade-in mx-auto max-w-[1400px] overflow-x-hidden px-5 pt-6 pb-24 sm:px-8 lg:px-12 lg:py-10">
+      {/* Top Exhibition Index Bar */}
+      <div className="mb-8 flex flex-wrap items-center justify-between gap-3 border-b border-[#171717]/15 pb-4">
         {isFramingStudioOpen ? (
           <button
             type="button"
             onClick={returnToArtworkDetails}
-            className="inline-flex items-center gap-2 text-[11px] tracking-[0.2em] text-[#18181B] uppercase transition-colors hover:text-[#8C6D3F]"
+            className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.2em] text-[#171717] uppercase transition-colors hover:text-[#E34832]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Return to Artwork Details
@@ -217,52 +217,59 @@ export function ArtworkDetailPage() {
         ) : (
           <Link
             to="/"
-            className="inline-flex items-center gap-2 text-[11px] tracking-[0.2em] text-[#77716A] uppercase transition-colors hover:text-[#18181B]"
+            className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.2em] text-[#171717]/75 uppercase transition-colors hover:text-[#E34832]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Exhibition Archive
           </Link>
         )}
 
-        <div className="flex items-center gap-4 text-[10px] tracking-[0.22em] uppercase">
+        <div className="flex items-center gap-4 font-mono text-[10px] tracking-[0.2em] uppercase">
           {isFramingStudioOpen && (
-            <span className="text-[#B08D57]">Conservation &amp; Framing Atelier</span>
+            <span className="text-[#244FDC]">Atelier · Conservation &amp; Framing</span>
           )}
-          <span
-            className={
-              artwork.status === 'available'
-                ? 'text-[#8C6D3F]'
-                : artwork.status === 'print_edition'
-                  ? 'text-[#18181B]'
-                  : 'text-[#77716A]'
-            }
-          >
-            {STATUS_COPY[artwork.status]}
+          <span className={`inline-flex items-center gap-1.5 ${statusInfo.text}`}>
+            <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${statusInfo.dot}`} />
+            {statusInfo.label}
           </span>
         </div>
       </div>
 
       {/* =================================================================== */}
-      {/* VIEW 1: PRIVATE VIEWING ROOM (ARTWORK DETAIL PAGE)                  */}
+      {/* VIEW 1: CURATED EXHIBITION ROOM (ARTWORK DETAIL)                    */}
       {/* =================================================================== */}
       {!isFramingStudioOpen ? (
         <div className="grid gap-12 lg:grid-cols-12 lg:items-start lg:gap-16">
-          {/* Monumental Unframed Painting Stage */}
-          <div className="lg:col-span-7">
-            <div className="bg-[#F2EDE4] p-6 sm:p-12 lg:p-16">
+          {/* Monumental Unframed Painting Presentation */}
+          <div className="min-w-0 lg:col-span-7">
+            <div className="relative bg-[#E8DFD0] pt-10 px-6 pb-7 sm:p-12 lg:p-16">
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-3 left-4 font-mono text-[10px] tracking-[0.2em] text-[#171717]/45"
+              >
+                + WORK STUDY / {artwork.year}
+              </span>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute right-4 bottom-3 font-mono text-[10px] text-[#171717]/35"
+              >
+                +
+              </span>
+
               <div className="flex items-center justify-center">
                 <ArtworkImage
                   artwork={artwork}
                   priority
-                  className="max-h-[580px] w-auto max-w-full shadow-[0_28px_64px_rgba(24,24,27,0.18)]"
+                  className="max-h-[580px] w-auto max-w-full shadow-[0_28px_64px_rgba(23,23,23,0.2)]"
                 />
               </div>
             </div>
-            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#77716A]">
+
+            <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[#171717]/65">
               <span>
                 {artwork.isStretchedCanvas
-                  ? `Stretched canvas · ${artwork.depthInches}" profile depth`
-                  : `Archival cotton rag · ${artwork.depthInches}" thickness`}
+                  ? `Stretched canvas · ${artwork.depthInches}" depth`
+                  : `Archival paper · ${artwork.depthInches}" thickness`}
               </span>
               <span>
                 {formatDimensions(activeArtWidth, activeArtHeight, artwork.depthInches)}
@@ -270,38 +277,38 @@ export function ArtworkDetailPage() {
             </div>
           </div>
 
-          {/* Curatorial Dossier & Actions */}
-          <div className="space-y-7 lg:col-span-5 lg:pt-2">
+          {/* Editorial Artwork Dossier */}
+          <div className="min-w-0 space-y-7 lg:col-span-5 lg:pt-1">
             <div>
-              <p className="text-[10px] tracking-[0.24em] text-[#B08D57] uppercase">
+              <p className="font-mono text-[10px] tracking-[0.24em] text-[#244FDC] uppercase">
                 {settings.artistName} · {artwork.year}
               </p>
-              <h1 className="font-display mt-2.5 text-4xl leading-[1.1] font-light text-[#18181B] sm:text-5xl">
+              <h1 className="font-serif mt-2.5 text-4xl leading-[1.06] font-light text-[#171717] sm:text-5xl">
                 {artwork.title}
               </h1>
-              <p className="mt-2 text-sm text-[#77716A]">{artwork.medium}</p>
+              <p className="mt-2 font-sans text-sm text-[#171717]/70">{artwork.medium}</p>
             </div>
 
             {/* Price Line */}
-            <div className="border-y border-[#E7E3DC] py-5">
-              <p className="text-[10px] tracking-[0.2em] text-[#77716A] uppercase">
+            <div className="border-y border-[#171717]/20 py-5">
+              <p className="font-mono text-[10px] tracking-[0.2em] text-[#A7A19A] uppercase">
                 {isSold
-                  ? 'Status'
+                  ? 'Availability'
                   : artwork.status === 'print_edition'
                     ? 'Archival Edition Price'
                     : 'Original Artwork Price (Unframed)'}
               </p>
-              <p className="font-display mt-1 text-3xl font-normal text-[#18181B]">
+              <p className="font-serif mt-1 text-4xl font-normal text-[#171717]">
                 {isSold ? 'Private Collection' : formatINR(activeBasePrice)}
               </p>
             </div>
 
-            {/* Print Size Selector OR Locked Dimensions */}
+            {/* Print Size Selector OR Locked Original Dimensions */}
             {artwork.status === 'print_edition' &&
             artwork.printSizes &&
             artwork.printSizes.length > 0 ? (
               <div className="space-y-2.5">
-                <label className="block text-[10px] tracking-[0.2em] text-[#77716A] uppercase">
+                <label className="block font-mono text-[10px] tracking-[0.2em] text-[#171717]/70 uppercase">
                   Select Edition Size
                 </label>
                 <div className="space-y-2">
@@ -315,21 +322,23 @@ export function ArtworkDetailPage() {
                         aria-pressed={active}
                         className={`flex w-full items-center justify-between border px-4 py-3 text-xs transition-colors ${
                           active
-                            ? 'border-[#18181B] bg-white font-medium text-[#18181B]'
-                            : 'border-[#E7E3DC] bg-[#FAF9F6] text-[#77716A] hover:border-[#B08D57]'
+                            ? 'border-[#171717] bg-white font-medium text-[#171717] ring-1 ring-[#171717]'
+                            : 'border-[#171717]/20 bg-[#F4EBDD]/60 text-[#171717]/75 hover:border-[#244FDC]'
                         }`}
                       >
                         <span>{size.label}</span>
-                        <span className="text-[#18181B]">{formatINR(size.priceINR)}</span>
+                        <span className="font-mono text-[#171717]">
+                          {formatINR(size.priceINR)}
+                        </span>
                       </button>
                     );
                   })}
                 </div>
               </div>
             ) : (
-              <div className="flex items-center justify-between text-xs">
-                <span className="tracking-[0.16em] text-[#77716A] uppercase">Dimensions</span>
-                <span className="text-[#18181B]">
+              <div className="flex items-center justify-between font-mono text-xs">
+                <span className="tracking-[0.16em] text-[#A7A19A] uppercase">Dimensions</span>
+                <span className="text-[#171717]">
                   {formatDimensions(
                     artwork.widthInches,
                     artwork.heightInches,
@@ -341,63 +350,69 @@ export function ArtworkDetailPage() {
 
             {/* Artistic Story */}
             <div className="space-y-2.5">
-              <h2 className="text-[10px] tracking-[0.22em] text-[#77716A] uppercase">
-                Curatorial Note
+              <h2 className="font-mono text-[10px] tracking-[0.22em] text-[#A7A19A] uppercase">
+                Studio Note
               </h2>
-              <p className="text-sm leading-[1.8] text-[#18181B]">{artwork.description}</p>
+              <p className="text-sm leading-[1.85] text-[#171717]">{artwork.description}</p>
             </div>
 
             {/* Provenance */}
-            <div className="border-t border-[#E7E3DC] pt-4 text-xs">
-              <span className="tracking-[0.2em] text-[#77716A] uppercase">Provenance</span>
-              <p className="mt-1.5 leading-relaxed text-[#77716A]">{artwork.provenance}</p>
+            <div className="border-t border-[#171717]/15 pt-4 text-xs">
+              <span className="font-mono tracking-[0.2em] text-[#A7A19A] uppercase">
+                Provenance
+              </span>
+              <p className="mt-1.5 leading-relaxed text-[#171717]/75">{artwork.provenance}</p>
             </div>
 
-            {/* Preserved Optional Framing Summary (only when user selected a frame in the Atelier) */}
+            {/* Preserved Optional Framing Summary */}
             {selectedFrame && (
-              <div className="space-y-2 border-l-2 border-[#B08D57] bg-[#F3EFE7] p-4 text-xs">
+              <div className="space-y-2 border-l-2 border-[#244FDC] bg-[#E8DFD0] p-4 text-xs">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="text-[10px] tracking-[0.18em] text-[#8C6D3F] uppercase">
+                    <p className="font-mono text-[10px] tracking-[0.18em] text-[#244FDC] uppercase">
                       Optional Framing Selected
                     </p>
-                    <p className="mt-1 font-medium text-[#18181B]">
+                    <p className="mt-1 font-medium text-[#171717]">
                       {selectedFrame.name} ({selectedFrame.sku})
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={clearFrameSelection}
-                    className="inline-flex items-center gap-1 text-[11px] text-[#77716A] hover:text-[#18181B]"
+                    className="inline-flex items-center gap-1 font-mono text-[10px] text-[#171717]/70 uppercase hover:text-[#E34832]"
                     aria-label="Remove optional frame"
                   >
                     <X className="h-3.5 w-3.5" />
                     Remove
                   </button>
                 </div>
-                <div className="flex justify-between text-[#77716A]">
+                <div className="flex justify-between text-[#171717]/70">
                   <span>Original Artwork</span>
-                  <span className="text-[#18181B]">{formatINR(breakdown.artworkBasePriceINR)}</span>
+                  <span className="font-mono text-[#171717]">
+                    {formatINR(breakdown.artworkBasePriceINR)}
+                  </span>
                 </div>
-                <div className="flex justify-between text-[#77716A]">
+                <div className="flex justify-between text-[#171717]/70">
                   <span>
                     Optional Framing ({formatDimensions(breakdown.outerWidthInches, breakdown.outerHeightInches)})
                   </span>
-                  <span className="text-[#18181B]">+{formatINR(breakdown.framingSubtotalINR)}</span>
+                  <span className="font-mono text-[#171717]">
+                    +{formatINR(breakdown.framingSubtotalINR)}
+                  </span>
                 </div>
-                <div className="flex justify-between border-t border-[#E7E3DC] pt-2 font-medium text-[#18181B]">
+                <div className="flex justify-between border-t border-[#171717]/15 pt-2 font-medium text-[#171717]">
                   <span>Total Estimated Price</span>
-                  <span>{formatINR(breakdown.totalPriceINR)}</span>
+                  <span className="font-mono">{formatINR(breakdown.totalPriceINR)}</span>
                 </div>
               </div>
             )}
 
-            {/* Two Clear Actions */}
+            {/* Primary & Secondary Actions */}
             <div className="space-y-3 pt-2">
               <button
                 type="button"
                 onClick={() => setInquiryOpen(true)}
-                className="flex w-full items-center justify-center gap-2.5 bg-[#18181B] px-6 py-4 text-[11px] font-medium tracking-[0.2em] text-[#FAF9F6] uppercase transition-colors hover:bg-[#B08D57]"
+                className="flex w-full items-center justify-center gap-2.5 bg-[#171717] px-6 py-4 font-mono text-[11px] font-medium tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#E34832]"
               >
                 {isSold ? (
                   <>
@@ -405,36 +420,32 @@ export function ArtworkDetailPage() {
                     Inquire About Similar Commission or Print
                   </>
                 ) : (
-                  <>
-                    <MessageCircle className="h-4 w-4" />
-                    Inquire About Artwork
-                  </>
+                  'Inquire About Artwork'
                 )}
               </button>
 
               <button
                 type="button"
                 onClick={openFramingStudio}
-                className="flex w-full items-center justify-center gap-2.5 border border-[#18181B]/30 bg-transparent px-6 py-4 text-[11px] font-medium tracking-[0.2em] text-[#18181B] uppercase transition-colors hover:border-[#18181B] hover:bg-white"
+                className="flex w-full items-center justify-center gap-2.5 border border-[#244FDC]/45 bg-transparent px-6 py-4 font-mono text-[11px] font-medium tracking-[0.2em] text-[#244FDC] uppercase transition-colors hover:border-[#244FDC] hover:bg-[#244FDC] hover:text-[#F4EBDD]"
               >
-                <Frame className="h-4 w-4 text-[#B08D57]" />
                 {selectedFrame ? 'Modify Frame Preview' : 'Customize Frame'}
               </button>
 
-              <p className="pt-1 text-center text-[11px] text-[#77716A]">
-                Framing is optional—acquire unframed directly or visit the conservation atelier.
+              <p className="font-hand pt-1 text-center text-lg text-[#171717]/70">
+                available unframed directly from the studio, or custom framed in our atelier
               </p>
             </div>
           </div>
         </div>
       ) : (
         /* ================================================================= */
-        /* VIEW 2: CONSERVATION & FRAMING ATELIER                            */
+        /* VIEW 2: SPECIALIST CONSERVATION & FRAMING ATELIER                 */
         /* ================================================================= */
         <div id="framing-studio" className="grid gap-10 lg:grid-cols-12 lg:items-start lg:gap-12">
-          {/* LEFT STAGE: LARGE PREVIEW STAGE */}
-          <div className="space-y-4 lg:sticky lg:top-24 lg:col-span-7">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7E3DC] pb-3">
+          {/* LEFT STAGE: PREVIEW */}
+          <div className="min-w-0 space-y-4 lg:sticky lg:top-24 lg:col-span-7">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#171717]/15 pb-3">
               <div
                 className="flex items-center gap-6"
                 role="tablist"
@@ -445,10 +456,10 @@ export function ArtworkDetailPage() {
                   role="tab"
                   aria-selected={previewMode === '2d'}
                   onClick={() => setPreviewMode('2d')}
-                  className={`relative inline-flex items-center gap-1.5 py-1.5 text-[11px] tracking-[0.18em] uppercase transition-colors ${
+                  className={`relative inline-flex items-center gap-1.5 py-1.5 font-mono text-[11px] tracking-[0.18em] uppercase transition-colors ${
                     previewMode === '2d'
-                      ? 'font-medium text-[#18181B] after:absolute after:inset-x-0 after:bottom-0 after:h-[1.5px] after:bg-[#B08D57]'
-                      : 'text-[#77716A] hover:text-[#18181B]'
+                      ? 'font-medium text-[#171717] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#244FDC]'
+                      : 'text-[#171717]/60 hover:text-[#171717]'
                   }`}
                 >
                   <Eye className="h-3.5 w-3.5" />
@@ -459,10 +470,10 @@ export function ArtworkDetailPage() {
                   role="tab"
                   aria-selected={previewMode === '3d'}
                   onClick={() => setPreviewMode('3d')}
-                  className={`relative inline-flex items-center gap-1.5 py-1.5 text-[11px] tracking-[0.18em] uppercase transition-colors ${
+                  className={`relative inline-flex items-center gap-1.5 py-1.5 font-mono text-[11px] tracking-[0.18em] uppercase transition-colors ${
                     previewMode === '3d'
-                      ? 'font-medium text-[#18181B] after:absolute after:inset-x-0 after:bottom-0 after:h-[1.5px] after:bg-[#B08D57]'
-                      : 'text-[#77716A] hover:text-[#18181B]'
+                      ? 'font-medium text-[#171717] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#244FDC]'
+                      : 'text-[#171717]/60 hover:text-[#171717]'
                   }`}
                 >
                   <Box className="h-3.5 w-3.5" />
@@ -473,10 +484,10 @@ export function ArtworkDetailPage() {
                   role="tab"
                   aria-selected={previewMode === 'room'}
                   onClick={() => setPreviewMode('room')}
-                  className={`relative inline-flex items-center gap-1.5 py-1.5 text-[11px] tracking-[0.18em] uppercase transition-colors ${
+                  className={`relative inline-flex items-center gap-1.5 py-1.5 font-mono text-[11px] tracking-[0.18em] uppercase transition-colors ${
                     previewMode === 'room'
-                      ? 'font-medium text-[#18181B] after:absolute after:inset-x-0 after:bottom-0 after:h-[1.5px] after:bg-[#B08D57]'
-                      : 'text-[#77716A] hover:text-[#18181B]'
+                      ? 'font-medium text-[#171717] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#244FDC]'
+                      : 'text-[#171717]/60 hover:text-[#171717]'
                   }`}
                 >
                   <Home className="h-3.5 w-3.5" />
@@ -484,9 +495,9 @@ export function ArtworkDetailPage() {
                 </button>
               </div>
 
-              <span className="text-[11px] text-[#77716A]">
-                Outer Framed:{' '}
-                <strong className="font-medium text-[#18181B]">
+              <span className="font-mono text-[11px] text-[#171717]/70">
+                OUTER:{' '}
+                <strong className="font-medium text-[#171717]">
                   {formatDimensions(breakdown.outerWidthInches, breakdown.outerHeightInches)}
                 </strong>
               </span>
@@ -507,7 +518,7 @@ export function ArtworkDetailPage() {
             {previewMode === '3d' && (
               <Suspense
                 fallback={
-                  <div className="flex h-[340px] items-center justify-center border border-[#E7E3DC] bg-[#EFECE5] text-[11px] tracking-[0.2em] text-[#77716A] uppercase sm:h-[480px] lg:h-[540px]">
+                  <div className="flex h-[340px] items-center justify-center border border-[#171717]/15 bg-[#E8DFD0] font-mono text-[11px] tracking-[0.2em] text-[#171717]/60 uppercase sm:h-[460px] lg:h-[540px]">
                     Preparing 3D Profile Inspection...
                   </div>
                 }
@@ -539,15 +550,15 @@ export function ArtworkDetailPage() {
           </div>
 
           {/* RIGHT ATELIER CONTROLS */}
-          <div className="space-y-7 lg:col-span-5">
+          <div className="min-w-0 space-y-7 lg:col-span-5">
             <div>
-              <p className="text-[10px] tracking-[0.24em] text-[#B08D57] uppercase">
+              <p className="font-mono text-[10px] tracking-[0.24em] text-[#E34832] uppercase">
                 {settings.artistName} · {artwork.year}
               </p>
-              <h1 className="font-display mt-2 text-3xl font-light text-[#18181B] sm:text-4xl">
+              <h1 className="font-serif mt-2 text-3xl font-light text-[#171717] sm:text-4xl">
                 {artwork.title}
               </h1>
-              <p className="mt-1 text-xs text-[#77716A]">
+              <p className="mt-1 font-mono text-xs text-[#171717]/65">
                 {artwork.medium} ·{' '}
                 {formatDimensions(activeArtWidth, activeArtHeight, artwork.depthInches)}
               </p>
@@ -556,8 +567,8 @@ export function ArtworkDetailPage() {
             {artwork.status === 'print_edition' &&
               artwork.printSizes &&
               artwork.printSizes.length > 0 && (
-                <div className="space-y-2 border-t border-[#E7E3DC] pt-4">
-                  <label className="block text-[10px] tracking-[0.2em] text-[#77716A] uppercase">
+                <div className="space-y-2 border-t border-[#171717]/15 pt-4">
+                  <label className="block font-mono text-[10px] tracking-[0.2em] text-[#A7A19A] uppercase">
                     Edition Size
                   </label>
                   <div className="grid gap-2">
@@ -571,12 +582,14 @@ export function ArtworkDetailPage() {
                           aria-pressed={active}
                           className={`flex items-center justify-between border px-3.5 py-2.5 text-xs transition-colors ${
                             active
-                              ? 'border-[#18181B] bg-white font-medium text-[#18181B]'
-                              : 'border-[#E7E3DC] bg-[#FAF9F6] text-[#77716A] hover:border-[#B08D57]'
+                              ? 'border-[#171717] bg-white font-medium text-[#171717]'
+                              : 'border-[#171717]/20 bg-[#F4EBDD]/60 text-[#171717]/75 hover:border-[#244FDC]'
                           }`}
                         >
                           <span>{size.label}</span>
-                          <span className="text-[#18181B]">{formatINR(size.priceINR)}</span>
+                          <span className="font-mono text-[#171717]">
+                            {formatINR(size.priceINR)}
+                          </span>
                         </button>
                       );
                     })}
@@ -619,29 +632,31 @@ export function ArtworkDetailPage() {
         </div>
       )}
 
-      {/* Mobile Sticky Bottom Bar */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E7E3DC] bg-[#FAF9F6]/95 px-5 py-3 backdrop-blur-sm lg:hidden">
-        <div className="mx-auto flex max-w-xl items-center justify-between gap-3">
-          <div>
-            <p className="text-[10px] tracking-[0.16em] text-[#77716A] uppercase">
-              {selectedFrame
-                ? `Total · ${formatDimensions(breakdown.outerWidthInches, breakdown.outerHeightInches)}`
-                : 'Unframed Artwork'}
-            </p>
-            <p className="font-display text-2xl font-normal text-[#18181B]">
-              {isSold && !selectedFrame ? 'Private Collection' : formatINR(breakdown.totalPriceINR)}
-            </p>
+      {/* Mobile Sticky Bottom Bar inside Framing Atelier */}
+      {isFramingStudioOpen && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#171717]/20 bg-[#F4EBDD]/95 px-5 py-3 backdrop-blur-sm lg:hidden">
+          <div className="mx-auto flex max-w-xl items-center justify-between gap-3">
+            <div>
+              <p className="font-mono text-[10px] tracking-[0.16em] text-[#171717]/70 uppercase">
+                {selectedFrame
+                  ? `Total · ${formatDimensions(breakdown.outerWidthInches, breakdown.outerHeightInches)}`
+                  : 'Unframed Artwork'}
+              </p>
+              <p className="font-serif text-2xl font-normal text-[#171717]">
+                {isSold && !selectedFrame ? 'Private Collection' : formatINR(breakdown.totalPriceINR)}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setInquiryOpen(true)}
+              className="inline-flex items-center gap-1.5 bg-[#171717] px-5 py-3 font-mono text-[11px] font-medium tracking-[0.18em] text-[#F4EBDD] uppercase hover:bg-[#E34832]"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              {isSold ? 'Commission' : 'Inquire'}
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setInquiryOpen(true)}
-            className="inline-flex items-center gap-1.5 bg-[#18181B] px-5 py-3 text-[11px] font-medium tracking-[0.18em] text-[#FAF9F6] uppercase hover:bg-[#B08D57]"
-          >
-            <MessageCircle className="h-3.5 w-3.5" />
-            {isSold ? 'Commission' : 'Inquire'}
-          </button>
         </div>
-      </div>
+      )}
 
       <InquiryModal
         isOpen={inquiryOpen}

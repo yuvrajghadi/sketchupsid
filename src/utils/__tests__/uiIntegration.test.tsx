@@ -21,31 +21,33 @@ describe('Artwork-First Portfolio & Optional Framing Studio Integration Tests', 
     vi.stubGlobal('ResizeObserver', MockResizeObserver);
     vi.stubGlobal('scrollTo', () => {});
     vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/jpeg;base64,');
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => {
-      return {
-        setTransform: () => {},
-        createLinearGradient: () => ({ addColorStop: () => {} }),
-        createRadialGradient: () => ({ addColorStop: () => {} }),
-        fillRect: () => {},
-        strokeRect: () => {},
-        beginPath: () => {},
-        moveTo: () => {},
-        lineTo: () => {},
-        bezierCurveTo: () => {},
-        ellipse: () => {},
-        arc: () => {},
-        rect: () => {},
-        closePath: () => {},
-        clip: () => {},
-        save: () => {},
-        restore: () => {},
-        translate: () => {},
-        rotate: () => {},
-        fill: () => {},
-        stroke: () => {},
-        drawImage: () => {},
-      } as unknown as CanvasRenderingContext2D;
-    });
+    const mockCtx = {
+      setTransform: () => {},
+      createLinearGradient: () => ({ addColorStop: () => {} }),
+      createRadialGradient: () => ({ addColorStop: () => {} }),
+      fillRect: () => {},
+      strokeRect: () => {},
+      beginPath: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      bezierCurveTo: () => {},
+      ellipse: () => {},
+      arc: () => {},
+      rect: () => {},
+      closePath: () => {},
+      clip: () => {},
+      save: () => {},
+      restore: () => {},
+      translate: () => {},
+      rotate: () => {},
+      fill: () => {},
+      stroke: () => {},
+      drawImage: () => {},
+    } as unknown as CanvasRenderingContext2D;
+
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      (() => mockCtx) as never
+    );
 
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -73,9 +75,10 @@ describe('Artwork-First Portfolio & Optional Framing Studio Integration Tests', 
     expect(navText).toContain('Commissions');
     expect(navText).toContain('Contact');
 
-    // Homepage shows artwork discovery cards without "Preview Frame" or "Open Framing Studio"
+    // Homepage shows user artwork + exhibition plates without "Preview Frame" or "Open Framing Studio"
+    expect(container.textContent).toContain('Chhatrapati Shivaji Maharaj');
     expect(container.textContent).toContain('Solstice Over the Estuary');
-    expect(container.textContent).toContain('6 works');
+    expect(container.textContent).toContain('7 works');
     expect(container.textContent).not.toContain('Preview Frame');
     expect(container.textContent).not.toContain('Open Framing Studio');
 
@@ -244,6 +247,6 @@ describe('Artwork-First Portfolio & Optional Framing Studio Integration Tests', 
     });
 
     expect(container.textContent).toContain('Local Demo — Not Protected for Production');
-    expect(container.textContent).toContain('Artwork Catalogue (6)');
+    expect(container.textContent).toContain('Artwork Catalogue (7)');
   });
 });

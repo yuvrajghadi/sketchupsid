@@ -116,53 +116,79 @@ function FramedArtworkMesh({
   const innerOpeningH = artH + 2 * effectiveMat + 2 * floaterGap;
   const outerW = innerOpeningW + 2 * borderW;
 
-  const [artTexture, setArtTexture] = useState<THREE.Texture | null>(null);
+  const initialProceduralTexture = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = Math.max(256, Math.round((512 * artHeightInches) / Math.max(1, artWidthInches)));
+    const dataUrl = generateProceduralArtworkDataUrl({
+      id: artwork.id,
+      title: artwork.title,
+      medium: artwork.medium,
+      widthInches: artWidthInches,
+      heightInches: artHeightInches,
+    });
+    const img = new Image();
+    const tex = new THREE.Texture(img);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    img.onload = () => {
+      tex.needsUpdate = true;
+    };
+    img.src = dataUrl;
+    return tex;
+  }, [artwork.id, artwork.title, artwork.medium, artWidthInches, artHeightInches]);
 
-  // Load artwork texture cleanly and dispose previous texture on change/unmount
+  const [artTexture, setArtTexture] = useState<THREE.Texture>(initialProceduralTexture);
+
+  useEffect(() => {
+    setArtTexture(initialProceduralTexture);
+    return () => {
+      initialProceduralTexture.dispose();
+    };
+  }, [initialProceduralTexture]);
+
+  // Attempt CORS-clean texture upgrade for external URLs without colliding with non-CORS <img> cache
   useEffect(() => {
     let active = true;
-    let currentTexture: THREE.Texture | null = null;
+    let upgradedTexture: THREE.Texture | null = null;
 
-    const applyImage = (img: HTMLImageElement) => {
+    if (!artwork.imageUrl) {
+      return () => {
+        active = false;
+      };
+    }
+
+    const isRemoteHttp = /^https?:\/\//i.test(artwork.imageUrl);
+    let corsUrl = artwork.imageUrl;
+    if (isRemoteHttp) {
+      const sep = artwork.imageUrl.includes('?') ? '&' : '?';
+      corsUrl = `${artwork.imageUrl}${sep}cors=1`;
+    }
+
+    const img = new Image();
+    if (isRemoteHttp) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.onload = () => {
       if (!active) return;
       const tex = new THREE.Texture(img);
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = 4;
       tex.needsUpdate = true;
-      currentTexture = tex;
+      upgradedTexture = tex;
       setArtTexture(tex);
     };
-
-    const loadFallback = () => {
-      const dataUrl = generateProceduralArtworkDataUrl({
-        id: artwork.id,
-        title: artwork.title,
-        medium: artwork.medium,
-        widthInches: artWidthInches,
-        heightInches: artHeightInches,
-      });
-      const fallbackImg = new Image();
-      fallbackImg.onload = () => applyImage(fallbackImg);
-      fallbackImg.src = dataUrl;
+    img.onerror = () => {
+      // Keep initialProceduralTexture silently if remote host blocks CORS
     };
-
-    if (!artwork.imageUrl) {
-      loadFallback();
-    } else {
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => applyImage(img);
-      img.onerror = () => loadFallback();
-      img.src = artwork.imageUrl;
-    }
+    img.src = corsUrl;
 
     return () => {
       active = false;
-      if (currentTexture) {
-        currentTexture.dispose();
+      if (upgradedTexture) {
+        upgradedTexture.dispose();
       }
     };
-  }, [artwork.id, artwork.title, artwork.medium, artwork.imageUrl, artWidthInches, artHeightInches]);
+  }, [artwork.imageUrl]);
 
   // Procedural frame finish texture with proper disposal
   const frameTexture = useMemo(() => {
@@ -211,9 +237,10 @@ function FramedArtworkMesh({
           roughness={0.85}
         />
         <meshStandardMaterial
+          key={artTexture.uuid}
           attach="material-4"
           map={artTexture}
-          color={artTexture ? '#FFFFFF' : '#E6E0D4'}
+          color="#FFFFFF"
           roughness={artwork.medium === 'Oil on Canvas' ? 0.42 : 0.72}
           metalness={0.02}
         />

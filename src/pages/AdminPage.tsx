@@ -27,23 +27,25 @@ export function AdminPage() {
   });
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-      <div className="flex flex-wrap items-center justify-between gap-4 border border-[#B08D57]/50 bg-white px-4 py-3">
-        <div className="flex items-center gap-2.5 text-xs text-[#8C6D3F]">
-          <ShieldAlert className="h-4 w-4 shrink-0" />
-          <span className="font-medium tracking-[0.12em] uppercase">
+    <div className="mx-auto max-w-7xl overflow-x-hidden px-4 py-10 sm:px-6 lg:px-8">
+      <div className="flex flex-wrap items-center justify-between gap-4 border border-[#E9C943] bg-white px-4 py-3">
+        <div className="flex items-center gap-2.5 text-xs text-[#171717]">
+          <ShieldAlert className="h-4 w-4 shrink-0 text-[#E34832]" />
+          <span className="font-mono font-medium tracking-[0.12em] uppercase">
             Local Demo — Not Protected for Production
           </span>
         </div>
-        <span className="text-[11px] text-[#77716A]">
+        <span className="font-mono text-[11px] text-[#A7A19A]">
           Data persists in browser localStorage (replace storageService with Supabase for production)
         </span>
       </div>
 
-      <div className="mt-6 flex flex-col justify-between gap-4 border-b border-[#E7E3DC] pb-4 sm:flex-row sm:items-end">
+      <div className="mt-6 flex flex-col justify-between gap-4 border-b border-[#171717]/15 pb-4 sm:flex-row sm:items-end">
         <div>
-          <p className="text-xs tracking-[0.2em] text-[#B08D57] uppercase">Studio Management</p>
-          <h1 className="font-editorial mt-1 text-3xl text-[#18181B]">Artist Admin Dashboard</h1>
+          <p className="font-mono text-[10px] tracking-[0.2em] text-[#E34832] uppercase">
+            Studio Management
+          </p>
+          <h1 className="font-serif mt-1 text-3xl text-[#171717]">Artist Admin Dashboard</h1>
         </div>
 
         <nav className="swatch-scroll flex gap-2 overflow-x-auto" aria-label="Admin sections">
@@ -54,10 +56,10 @@ export function AdminPage() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`shrink-0 border px-4 py-2 text-xs font-medium tracking-[0.12em] uppercase transition-colors ${
+                className={`shrink-0 border px-4 py-2 font-mono text-xs font-medium tracking-[0.12em] uppercase transition-colors ${
                   active
-                    ? 'border-[#18181B] bg-[#18181B] text-[#FAF9F6]'
-                    : 'border-[#E7E3DC] bg-white text-[#77716A] hover:border-[#18181B] hover:text-[#18181B]'
+                    ? 'border-[#171717] bg-[#171717] text-[#F4EBDD]'
+                    : 'border-[#171717]/20 bg-white text-[#171717]/70 hover:border-[#171717] hover:text-[#171717]'
                 }`}
               >
                 {tab.label}

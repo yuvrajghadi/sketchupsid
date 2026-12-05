@@ -13,12 +13,14 @@ import {
 } from '../components/gallery/ArtworkFilters';
 import { formatDimensions, formatINR } from '../utils/formatCurrency';
 
-function getEditorialPlacement(index: number): string {
-  const mod = index % 4;
-  if (mod === 0) return 'md:col-span-7';
-  if (mod === 1) return 'md:col-span-5 md:mt-16';
-  if (mod === 2) return 'md:col-span-5 md:mt-6';
-  return 'md:col-span-7 md:mt-20';
+function getEditorialLayout(index: number): { span: string; variant: 'wide' | 'tall' | 'standard' } {
+  const mod = index % 6;
+  if (mod === 0) return { span: 'md:col-span-6 lg:col-span-8', variant: 'wide' };
+  if (mod === 1) return { span: 'md:col-span-6 md:mt-14 lg:col-span-4 lg:mt-24', variant: 'tall' };
+  if (mod === 2) return { span: 'md:col-span-6 md:mt-4 lg:col-span-5 lg:mt-6', variant: 'standard' };
+  if (mod === 3) return { span: 'md:col-span-6 md:mt-16 lg:col-span-6 lg:col-start-7 lg:mt-16', variant: 'tall' };
+  if (mod === 4) return { span: 'md:col-span-6 md:mt-4 lg:col-span-7 lg:mt-4', variant: 'wide' };
+  return { span: 'md:col-span-6 md:mt-14 lg:col-span-5 lg:mt-20', variant: 'standard' };
 }
 
 export function HomePage() {
@@ -45,7 +47,7 @@ export function HomePage() {
   );
 
   useDocumentMeta({
-    title: `${settings.artistName} — Contemporary Fine Art & Exhibition Archive`,
+    title: `${settings.artistName} — Contemporary Art Journal & Exhibition`,
     description: settings.tagline,
     canonicalPath: '/',
     ogImage: heroArtwork?.imageUrl,
@@ -53,56 +55,89 @@ export function HomePage() {
 
   return (
     <div className="gallery-fade-in">
-      {/* Asymmetric Museum Exhibition Hero */}
-      <section className="mx-auto max-w-[1380px] px-5 pt-10 pb-16 sm:px-8 sm:pt-14 sm:pb-24 lg:px-12 lg:pt-16 lg:pb-28">
-        <div className="grid gap-12 lg:grid-cols-12 lg:items-end lg:gap-14">
-          {/* Left Column: Curatorial Statement & Exhibition Metadata */}
-          <div className="flex flex-col justify-between lg:col-span-4 lg:pb-4">
+      {/* ================================================================= */}
+      {/* EXPERIMENTAL ART-JOURNAL HERO COMPOSITION                         */}
+      {/* ================================================================= */}
+      <section className="mx-auto max-w-[1400px] px-5 pt-6 pb-16 sm:px-8 sm:pt-10 sm:pb-24 lg:px-12 lg:pb-28">
+        {/* Top Journal Issue Strip */}
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-3 border-b border-[#171717]/15 pb-3 font-mono text-[10px] tracking-[0.22em] text-[#171717]/70 uppercase">
+          <span className="inline-flex items-center gap-2">
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#244FDC]" />
+            Issue 01 · Online Exhibition
+          </span>
+          <span className="font-hand text-lg tracking-normal text-[#E34832] normal-case">
+            original works &amp; studio editions
+          </span>
+          <span>
+            {allArtworks.length} Catalogued Works
+          </span>
+        </div>
+
+        <div className="grid gap-10 lg:grid-cols-12 lg:items-start lg:gap-12">
+          {/* Left Typographic Statement */}
+          <div className="flex flex-col justify-between lg:col-span-5 lg:pt-4">
             <div>
-              <p className="text-[10px] tracking-[0.26em] text-[#B08D57] uppercase">
-                {settings.artistName} · Online Exhibition
+              <p className="font-mono text-[10px] tracking-[0.26em] text-[#244FDC] uppercase">
+                {settings.artistName} · Personal Atelier
               </p>
 
-              <h1 className="font-display mt-5 text-4xl leading-[1.06] font-light tracking-[-0.015em] text-[#18181B] sm:text-5xl lg:text-[3.45rem]">
+              <h1 className="font-serif mt-5 text-[2.85rem] leading-[1.02] font-light tracking-[-0.02em] text-[#171717] sm:text-6xl lg:text-[4.2rem]">
                 {settings.heroHeadline}
               </h1>
 
-              <p className="mt-6 max-w-sm text-sm leading-[1.75] text-[#77716A]">
-                Original paintings on linen, watercolor studies on cotton rag, and signed archival
-                editions—presented directly from the artist&apos;s atelier.
+              {/* Subtle hand-drawn Vermilion underline accent */}
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 220 14"
+                className="mt-3 h-3 w-44 text-[#E34832]"
+                fill="none"
+              >
+                <path
+                  d="M2 9.5C58 3.5 142 2.5 218 8.5"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                />
+              </svg>
+
+              <p className="mt-7 max-w-md text-sm leading-[1.85] text-[#171717]/75 sm:text-base">
+                Original oil and acrylic canvases, watercolor studies on cotton rag, and signed
+                archival editions—curated directly from the artist&apos;s workspace with optional
+                museum-grade framing.
               </p>
 
-              <div className="mt-9 flex items-center gap-8">
+              <div className="mt-9 flex flex-wrap items-center gap-7">
                 <a
                   href="#collection"
-                  className="group inline-flex items-center gap-2.5 border-b border-[#18181B] pb-1.5 text-[11px] tracking-[0.22em] text-[#18181B] uppercase transition-colors hover:border-[#B08D57] hover:text-[#8C6D3F]"
+                  className="group inline-flex items-center gap-3 bg-[#171717] px-6 py-3.5 font-mono text-[11px] tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#E34832]"
                 >
                   Explore Collection
                   <ArrowDown className="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-y-0.5" />
                 </a>
                 <a
                   href="#about-artist"
-                  className="text-[11px] tracking-[0.22em] text-[#77716A] uppercase transition-colors hover:text-[#18181B]"
+                  className="border-b border-[#171717]/35 pb-1 font-mono text-[11px] tracking-[0.2em] text-[#171717] uppercase transition-colors hover:border-[#244FDC] hover:text-[#244FDC]"
                 >
-                  The Artist
+                  Artist Journal
                 </a>
               </div>
             </div>
 
             {heroArtwork && (
-              <div className="mt-12 border-t border-[#E7E3DC] pt-5 lg:mt-20">
-                <p className="text-[10px] tracking-[0.22em] text-[#77716A] uppercase">
-                  Exhibition Catalogue · {allArtworks.length} Works
-                </p>
-                <p className="mt-2 font-serif text-base text-[#18181B]">
+              <div className="mt-12 border-t border-[#171717]/15 pt-5 lg:mt-20">
+                <div className="flex items-center justify-between gap-2 font-mono text-[10px] tracking-[0.2em] text-[#A7A19A] uppercase">
+                  <span>Featured Specimen · Plate 01</span>
+                  <span className="text-[#E34832]">Available</span>
+                </div>
+                <p className="mt-2 font-serif text-2xl text-[#171717]">
                   <Link
                     to={`/artwork/${heroArtwork.slug}`}
-                    className="transition-colors hover:text-[#8C6D3F]"
+                    className="transition-colors hover:text-[#244FDC]"
                   >
                     {heroArtwork.title}
                   </Link>
                 </p>
-                <p className="mt-1 text-xs text-[#77716A]">
+                <p className="mt-1 font-mono text-xs text-[#171717]/70">
                   {heroArtwork.medium} ·{' '}
                   {formatDimensions(heroArtwork.widthInches, heroArtwork.heightInches)} ·{' '}
                   {formatINR(heroArtwork.basePriceINR)}
@@ -111,31 +146,44 @@ export function HomePage() {
             )}
           </div>
 
-          {/* Right Column: Monumental Featured Painting */}
-          <div className="lg:col-span-8">
+          {/* Right Monumental Painting Presentation */}
+          <div className="lg:col-span-7">
             {heroArtwork && (
               <Link
                 to={`/artwork/${heroArtwork.slug}`}
                 className="group block"
                 aria-label={`Inspect featured painting ${heroArtwork.title}`}
               >
-                <div className="relative overflow-hidden bg-[#F2EDE4] p-6 transition-colors duration-700 group-hover:bg-[#ECE6DB] sm:p-12 lg:p-14">
+                <div className="relative overflow-hidden bg-[#E8DFD0] p-6 transition-colors duration-700 group-hover:bg-[#E1D6C4] sm:p-10 lg:p-14">
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-3 left-4 font-mono text-[10px] tracking-[0.2em] text-[#171717]/45"
+                  >
+                    + PLATE 01 / {heroArtwork.year}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-4 bottom-3 font-mono text-[10px] text-[#171717]/40"
+                  >
+                    +
+                  </span>
+
                   <div className="flex items-center justify-center">
                     <ArtworkImage
                       artwork={heroArtwork}
                       priority
-                      className="max-h-[540px] w-auto max-w-full shadow-[0_26px_60px_rgba(24,24,27,0.16)] transition-transform duration-700 ease-out group-hover:scale-[1.018]"
+                      className="max-h-[540px] w-auto max-w-full shadow-[0_28px_64px_rgba(23,23,23,0.2)] transition-transform duration-700 ease-out group-hover:scale-[1.02]"
                     />
                   </div>
                 </div>
-                <div className="mt-3.5 flex flex-wrap items-baseline justify-between gap-2 text-xs text-[#77716A]">
-                  <span>
-                    Featured Plate — <em className="font-serif text-sm text-[#18181B]">{heroArtwork.title}</em>,{' '}
-                    {heroArtwork.year}
+
+                <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <span className="font-hand text-xl text-[#171717]/80">
+                    “{heroArtwork.title}” — {formatDimensions(heroArtwork.widthInches, heroArtwork.heightInches)}
                   </span>
-                  <span className="inline-flex items-center gap-1.5 text-[11px] tracking-[0.18em] text-[#18181B] uppercase">
+                  <span className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.2em] text-[#171717] uppercase transition-colors group-hover:text-[#E34832]">
                     Enter Viewing Room
-                    <ArrowRight className="h-3 w-3 transition-transform duration-300 group-hover:translate-x-0.5" />
+                    <ArrowRight className="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-x-1" />
                   </span>
                 </div>
               </Link>
@@ -144,24 +192,28 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Editorial Collection */}
+      {/* ================================================================= */}
+      {/* EXHIBITION ARCHIVE — IRREGULAR PLATE COMPOSITION                  */}
+      {/* ================================================================= */}
       <section
         id="collection"
-        className="mx-auto max-w-[1380px] border-t border-[#E7E3DC] px-5 py-16 sm:px-8 sm:py-24 lg:px-12"
+        className="mx-auto max-w-[1400px] border-t border-[#171717] px-5 py-16 sm:px-8 sm:py-24 lg:px-12"
       >
-        <div className="mb-10 flex flex-col justify-between gap-5 md:flex-row md:items-end">
-          <div>
-            <p className="text-[10px] tracking-[0.26em] text-[#B08D57] uppercase">
-              Selected Works
+        <div className="mb-10 grid gap-6 md:grid-cols-12 md:items-end">
+          <div className="md:col-span-7">
+            <p className="font-mono text-[10px] tracking-[0.26em] text-[#E34832] uppercase">
+              Folio I · Selected Works
             </p>
-            <h2 className="font-display mt-2 text-3xl font-light tracking-[-0.01em] text-[#18181B] sm:text-5xl">
+            <h2 className="font-serif mt-2 text-4xl font-light tracking-[-0.015em] text-[#171717] sm:text-6xl">
               Exhibition Archive
             </h2>
           </div>
-          <p className="max-w-md text-sm leading-relaxed text-[#77716A]">
-            Each painting is presented at its true physical proportions. Open any work for
-            curatorial notes, provenance, direct inquiry, or optional conservation framing.
-          </p>
+          <div className="md:col-span-5">
+            <p className="text-sm leading-relaxed text-[#171717]/75">
+              Every painting is presented at its original uncropped proportions. Select any plate
+              for its full story, direct acquisition inquiry, or optional conservation framing.
+            </p>
+          </div>
         </div>
 
         <ArtworkFilters
@@ -174,7 +226,7 @@ export function HomePage() {
 
         {filteredArtworks.length === 0 ? (
           <div className="py-20 text-center">
-            <p className="font-display text-2xl font-light text-[#18181B]">
+            <p className="font-serif text-3xl font-light text-[#171717]">
               No works match the current selection.
             </p>
             <button
@@ -183,123 +235,168 @@ export function HomePage() {
                 setSelectedMedium('All');
                 setSelectedAvailability('All');
               }}
-              className="mt-5 border-b border-[#18181B] pb-1 text-[11px] tracking-[0.2em] uppercase transition-colors hover:border-[#B08D57] hover:text-[#8C6D3F]"
+              className="mt-6 border-b-2 border-[#E34832] pb-1 font-mono text-[11px] tracking-[0.2em] uppercase transition-colors hover:text-[#E34832]"
             >
               Show All Works
             </button>
           </div>
         ) : (
-          <div className="mt-14 space-y-16 md:grid md:grid-cols-12 md:items-start md:gap-x-12 md:gap-y-16 md:space-y-0">
-            {filteredArtworks.map((artwork, index) => (
-              <div key={artwork.id} className={getEditorialPlacement(index)}>
-                <ArtworkCard artwork={artwork} plateNumber={index} priority={index < 3} />
-              </div>
-            ))}
+          <div className="mt-14 space-y-16 md:grid md:grid-cols-12 md:items-start md:gap-x-10 md:gap-y-16 md:space-y-0">
+            {filteredArtworks.map((artwork, index) => {
+              const placement = getEditorialLayout(index);
+              return (
+                <div key={artwork.id} className={placement.span}>
+                  {index === 2 && (
+                    <div className="mb-8 border-l-2 border-[#E9C943] pl-4">
+                      <p className="font-hand text-xl text-[#171717]/85">
+                        studies in pigment, surface &amp; quiet geometry
+                      </p>
+                      <p className="font-mono text-[10px] tracking-[0.2em] text-[#A7A19A] uppercase">
+                        Curated Group · Plates 03–{String(filteredArtworks.length).padStart(2, '0')}
+                      </p>
+                    </div>
+                  )}
+                  <ArtworkCard
+                    artwork={artwork}
+                    plateNumber={index}
+                    priority={index < 3}
+                    variant={placement.variant}
+                  />
+                </div>
+              );
+            })}
           </div>
         )}
       </section>
 
-      {/* Artist Monograph & Practice */}
+      {/* ================================================================= */}
+      {/* ARTIST JOURNAL / MONOGRAPH SECTION                                */}
+      {/* ================================================================= */}
       <section
         id="about-artist"
-        className="border-t border-[#E7E3DC] bg-[#FAF9F6]"
+        className="border-t border-[#171717] bg-[#E8DFD0]"
       >
-        <div className="mx-auto max-w-[1380px] px-5 py-20 sm:px-8 sm:py-28 lg:px-12">
+        <div className="mx-auto max-w-[1400px] px-5 py-20 sm:px-8 sm:py-28 lg:px-12">
           <div className="grid gap-12 lg:grid-cols-12 lg:items-start lg:gap-16">
-            <div className="lg:col-span-4">
-              {settings.artistPortraitUrl ? (
-                <img
-                  src={settings.artistPortraitUrl}
-                  alt={`${settings.artistName} Studio Portrait`}
-                  className="aspect-[4/5] w-full object-cover shadow-[0_18px_40px_rgba(24,24,27,0.1)]"
-                  loading="lazy"
-                />
-              ) : (
-                <div className="flex aspect-[4/5] flex-col items-center justify-center bg-[#F2EDE4] p-8 text-center">
-                  <span className="font-display text-4xl font-light tracking-[0.2em] text-[#18181B] uppercase">
-                    {settings.artistName.slice(0, 2)}
-                  </span>
-                  <p className="mt-4 text-[10px] tracking-[0.22em] text-[#77716A] uppercase">
-                    Studio Portrait Placeholder
-                  </p>
-                  <Link
-                    to="/admin"
-                    className="mt-2 text-[11px] text-[#8C6D3F] underline decoration-[#E7E3DC] underline-offset-4"
-                  >
-                    Configure in Admin Settings
-                  </Link>
-                </div>
-              )}
+            <div className="mx-auto w-full max-w-xs sm:max-w-sm lg:col-span-4 lg:mx-0 lg:max-w-none">
+              <p className="mb-3 font-mono text-[10px] tracking-[0.22em] text-[#244FDC] uppercase">
+                Folio II · Inside the Atelier
+              </p>
+              <div className="relative bg-[#F4EBDD] p-3 shadow-[0_18px_40px_rgba(23,23,23,0.12)]">
+                {settings.artistPortraitUrl ? (
+                  <img
+                    src={settings.artistPortraitUrl}
+                    alt={`${settings.artistName} Studio Portrait`}
+                    className="aspect-[4/5] w-full object-cover"
+                    loading="lazy"
+                  />
+                ) : (
+                  <div className="flex aspect-[4/5] flex-col items-center justify-center border border-dashed border-[#171717]/25 bg-[#F4EBDD] p-8 text-center">
+                    <span className="font-sans text-4xl font-bold tracking-[0.2em] text-[#171717] uppercase">
+                      {settings.artistName.slice(0, 2)}
+                    </span>
+                    <p className="mt-4 font-mono text-[10px] tracking-[0.2em] text-[#A7A19A] uppercase">
+                      Studio Portrait Placeholder
+                    </p>
+                    <Link
+                      to="/admin"
+                      className="mt-2 font-mono text-[11px] text-[#244FDC] underline underline-offset-4"
+                    >
+                      Configure in Admin Settings
+                    </Link>
+                  </div>
+                )}
+              </div>
+              <p className="font-hand mt-3 text-xl text-[#171717]/75">
+                notes from the studio desk
+              </p>
             </div>
 
             <div className="space-y-8 lg:col-span-8">
               <div>
-                <p className="text-[10px] tracking-[0.26em] text-[#B08D57] uppercase">
-                  About the Artist
+                <p className="font-mono text-[10px] tracking-[0.26em] text-[#E34832] uppercase">
+                  Artist Statement &amp; Practice
                 </p>
-                <h2 className="font-display mt-3 text-4xl font-light tracking-[0.04em] text-[#18181B] sm:text-5xl">
+                <h2 className="font-serif mt-3 text-4xl font-light tracking-[-0.01em] text-[#171717] sm:text-6xl">
                   {settings.artistName}
                 </h2>
               </div>
 
-              <p className="max-w-2xl text-base leading-[1.85] text-[#18181B]">
+              <p className="max-w-2xl font-serif text-xl leading-[1.6] text-[#171717] sm:text-2xl">
                 {settings.artistBiography}
               </p>
 
-              <div className="grid gap-8 border-t border-[#E7E3DC] pt-8 sm:grid-cols-3">
+              <div className="grid gap-8 border-t border-[#171717]/20 pt-8 sm:grid-cols-3">
                 <div>
-                  <h3 className="text-[10px] tracking-[0.22em] text-[#77716A] uppercase">
-                    Philosophy
-                  </h3>
-                  <p className="mt-3 text-sm leading-relaxed text-[#77716A]">
+                  <span className="font-mono text-[10px] tracking-[0.2em] text-[#E34832] uppercase">
+                    01 · Philosophy
+                  </span>
+                  <p className="mt-3 text-sm leading-relaxed text-[#171717]/80">
                     {settings.artistPhilosophy}
                   </p>
                 </div>
                 <div>
-                  <h3 className="text-[10px] tracking-[0.22em] text-[#77716A] uppercase">
-                    Material &amp; Technique
-                  </h3>
-                  <p className="mt-3 text-sm leading-relaxed text-[#77716A]">
+                  <span className="font-mono text-[10px] tracking-[0.2em] text-[#244FDC] uppercase">
+                    02 · Material &amp; Technique
+                  </span>
+                  <p className="mt-3 text-sm leading-relaxed text-[#171717]/80">
                     {settings.paintingTechniques}
                   </p>
                 </div>
                 <div>
-                  <h3 className="text-[10px] tracking-[0.22em] text-[#77716A] uppercase">
-                    Exhibitions
-                  </h3>
-                  <p className="mt-3 text-sm leading-relaxed text-[#77716A]">
+                  <span className="font-mono text-[10px] tracking-[0.2em] text-[#171717] uppercase">
+                    03 · Exhibitions
+                  </span>
+                  <p className="mt-3 text-sm leading-relaxed text-[#171717]/80">
                     {settings.exhibitionInfo}
                   </p>
                 </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-8 border-t border-[#171717]/20 pt-6">
+                <Link
+                  to="/commission"
+                  className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.2em] text-[#171717] uppercase underline decoration-[#E34832] decoration-2 underline-offset-4 transition-colors hover:text-[#E34832]"
+                >
+                  Commission Dialogue →
+                </Link>
+                <Link
+                  to="/contact"
+                  className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.2em] text-[#171717]/75 uppercase transition-colors hover:text-[#244FDC]"
+                >
+                  Studio Correspondence →
+                </Link>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Studio Commissions Invitation */}
-      <section className="bg-[#18181B] text-[#FAF9F6]">
-        <div className="mx-auto flex max-w-[1380px] flex-col items-start justify-between gap-10 px-5 py-20 sm:px-8 lg:flex-row lg:items-end lg:px-12 lg:py-24">
+      {/* ================================================================= */}
+      {/* CLOSING EXHIBITION INVITATION                                     */}
+      {/* ================================================================= */}
+      <section className="bg-[#171717] text-[#F4EBDD]">
+        <div className="mx-auto flex max-w-[1400px] flex-col items-start justify-between gap-10 px-5 py-20 sm:px-8 lg:flex-row lg:items-end lg:px-12 lg:py-24">
           <div className="max-w-2xl">
-            <p className="text-[10px] tracking-[0.26em] text-[#B08D57] uppercase">
-              Private Commissions
+            <p className="font-mono text-[10px] tracking-[0.26em] text-[#E9C943] uppercase">
+              Folio III · Private Commissions
             </p>
-            <h2 className="font-display mt-3 text-3xl leading-[1.15] font-light sm:text-5xl">
-              Acquire an original work or commission a bespoke study for your space.
+            <h2 className="font-serif mt-3 text-4xl leading-[1.1] font-light sm:text-5xl">
+              Commission an original study or arrange a private viewing with the artist.
             </h2>
           </div>
           <div className="flex flex-wrap items-center gap-6">
             <Link
               to="/commission"
-              className="bg-[#B08D57] px-7 py-3.5 text-[11px] font-medium tracking-[0.2em] text-[#18181B] uppercase transition-colors hover:bg-[#FAF9F6]"
+              className="bg-[#E34832] px-7 py-4 font-mono text-[11px] font-medium tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#E9C943] hover:text-[#171717]"
             >
               Request Commission
             </Link>
             <Link
               to="/contact"
-              className="border-b border-[#FAF9F6]/40 pb-1 text-[11px] tracking-[0.2em] text-[#FAF9F6] uppercase transition-colors hover:border-[#B08D57] hover:text-[#B08D57]"
+              className="border-b border-[#F4EBDD]/40 pb-1 font-mono text-[11px] tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:border-[#E9C943] hover:text-[#E9C943]"
             >
-              Private Viewing
+              Contact Studio
             </Link>
           </div>
         </div>

@@ -1,29 +1,51 @@
 @import "tailwindcss";
 
-@theme {
-  --font-display: "Cormorant Garamond", Georgia, "Times New Roman", serif;
-  --font-serif: "Playfair Display", Georgia, "Times New Roman", serif;
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+:root {
+  --color-canvas-cream: #F4EBDD;
+  --color-ink-black: #171717;
+  --color-vermilion: #E34832;
+  --color-electric-blue: #244FDC;
+  --color-art-yellow: #E9C943;
+  --color-muted-paper: #E8DFD0;
+  --color-soft-grey: #A7A19A;
+  --color-hairline: rgba(23, 23, 23, 0.14);
+}
 
-  --color-alabaster: #FAF9F6;
-  --color-charcoal: #18181B;
-  --color-stone-muted: #77716A;
-  --color-brass: #B08D57;
-  --color-brass-dark: #8C6D3F;
-  --color-hairline: #E7E3DC;
-  --color-gallery-card: #FFFFFF;
+@theme {
+  --font-serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --font-display: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --font-sans: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "DM Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-hand: "Caveat", cursive;
+
+  --color-canvas: #F4EBDD;
+  --color-ink: #171717;
+  --color-vermilion: #E34832;
+  --color-electric: #244FDC;
+  --color-ochre: #E9C943;
+  --color-paper: #E8DFD0;
+  --color-muted: #A7A19A;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #FAF9F6;
-    color: #18181B;
+    background-color: var(--color-canvas-cream);
+    color: var(--color-ink-black);
     scroll-behavior: smooth;
   }
 
+  body {
+    background-color: var(--color-canvas-cream);
+    background-image:
+      radial-gradient(rgba(23, 23, 23, 0.03) 0.65px, transparent 0.65px),
+      radial-gradient(rgba(23, 23, 23, 0.02) 0.5px, #F4EBDD 0.5px);
+    background-size: 28px 28px;
+    background-position: 0 0, 14px 14px;
+  }
+
   h1, h2 {
-    font-family: var(--font-display);
+    font-family: var(--font-serif);
     font-weight: 400;
   }
 
@@ -33,14 +55,22 @@
   }
 
   .font-display {
-    font-family: var(--font-display);
+    font-family: var(--font-serif);
+  }
+
+  .font-mono-meta {
+    font-family: var(--font-mono);
+  }
+
+  .font-hand {
+    font-family: var(--font-hand);
   }
 }
 
-@keyframes galleryFadeIn {
+@keyframes atelierReveal {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
@@ -49,19 +79,33 @@
 }
 
 .gallery-fade-in {
-  animation: galleryFadeIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: atelierReveal 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Subtle scrollbar for horizontal frame swatch rows */
+/* Subtle horizontal scrollbar for frame swatch strip */
 .swatch-scroll::-webkit-scrollbar {
   height: 4px;
 }
 .swatch-scroll::-webkit-scrollbar-track {
-  background: #F1EDE5;
+  background: #E8DFD0;
 }
 .swatch-scroll::-webkit-scrollbar-thumb {
-  background: #D5CEC2;
+  background: #A7A19A;
 }
 .swatch-scroll::-webkit-scrollbar-thumb:hover {
-  background: #B08D57;
+  background: #E34832;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .gallery-fade-in,
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

@@ -19,12 +19,11 @@ function FrameProfileSwatch({ frame }: { frame: FrameMolding }) {
 
   return (
     <div
-      className="relative h-14 w-14 shrink-0 overflow-hidden shadow-[inset_0_1px_3px_rgba(255,255,255,0.28),0_2px_6px_rgba(24,24,27,0.12)]"
+      className="relative h-14 w-14 shrink-0 overflow-hidden shadow-[inset_0_1px_3px_rgba(255,255,255,0.28),0_2px_6px_rgba(23,23,23,0.16)]"
       style={{
         background: `linear-gradient(135deg, ${frame.primaryColorHex} 0%, ${frame.secondaryColorHex} 100%)`,
       }}
     >
-      {/* Realistic grain / carved texture hint */}
       {isWood && (
         <div
           className="absolute inset-0 opacity-25"
@@ -43,7 +42,6 @@ function FrameProfileSwatch({ frame }: { frame: FrameMolding }) {
           }}
         />
       )}
-      {/* 45-degree miter corner joint & inner rabbet cutout */}
       <div
         className="absolute inset-0"
         style={{
@@ -52,7 +50,7 @@ function FrameProfileSwatch({ frame }: { frame: FrameMolding }) {
         }}
       />
       <div
-        className={`absolute right-0 bottom-0 h-6 w-6 bg-[#FAF9F6] ${
+        className={`absolute right-0 bottom-0 h-6 w-6 bg-[#F4EBDD] ${
           frame.isFloater
             ? 'border-t-[3px] border-l-[3px] border-[#0D0D10]'
             : 'border-t border-l border-black/25'
@@ -70,15 +68,15 @@ export function FrameSelector({
 }: FrameSelectorProps) {
   return (
     <section aria-labelledby="step-frame-heading" className="space-y-4">
-      <div className="flex items-baseline justify-between border-b border-[#E7E3DC] pb-2">
+      <div className="flex items-baseline justify-between border-b border-[#171717]/15 pb-2">
         <h2
           id="step-frame-heading"
-          className="text-[10px] font-medium tracking-[0.22em] text-[#18181B] uppercase"
+          className="font-mono text-[10px] font-medium tracking-[0.22em] text-[#171717] uppercase"
         >
           01 · Moulding Profile
         </h2>
-        <span className="text-[11px] text-[#77716A]">
-          {isStretchedCanvas ? 'Canvas & gallery mouldings' : 'Works-on-paper mouldings'}
+        <span className="font-mono text-[10px] text-[#A7A19A] uppercase">
+          {isStretchedCanvas ? 'Canvas & Gallery' : 'Works on Paper'}
         </span>
       </div>
 
@@ -88,24 +86,24 @@ export function FrameSelector({
           type="button"
           onClick={() => onSelect(null)}
           aria-pressed={selectedFrameId === null}
-          className={`flex min-w-[215px] shrink-0 items-center gap-3.5 border px-3.5 py-3 text-left transition-all sm:min-w-0 ${
+          className={`flex min-w-[215px] shrink-0 items-center gap-3.5 border px-3.5 py-3 text-left transition-colors sm:min-w-0 ${
             selectedFrameId === null
-              ? 'border-[#18181B] bg-white'
-              : 'border-[#E7E3DC] bg-[#FAF9F6] hover:border-[#B08D57]'
+              ? 'border-[#171717] bg-[#F4EBDD] ring-1 ring-[#171717]'
+              : 'border-[#171717]/15 bg-[#F4EBDD]/60 hover:border-[#244FDC]'
           }`}
         >
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center border border-dashed border-[#D5CEC2] bg-[#F3EFE7] text-[#77716A]">
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center border border-dashed border-[#171717]/25 bg-[#E8DFD0] text-[#171717]/60">
             <Ban className="h-4 w-4 stroke-[1.5]" />
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-1">
-              <span className="truncate text-xs font-medium text-[#18181B]">
+              <span className="truncate text-xs font-medium text-[#171717]">
                 No Frame (Unframed)
               </span>
-              {selectedFrameId === null && <Check className="h-3.5 w-3.5 shrink-0 text-[#B08D57]" />}
+              {selectedFrameId === null && <Check className="h-3.5 w-3.5 shrink-0 text-[#E34832]" />}
             </div>
-            <p className="mt-0.5 text-[11px] text-[#77716A]">Artwork only</p>
-            <p className="mt-1 text-[11px] text-[#18181B]">₹0 framing</p>
+            <p className="mt-0.5 font-mono text-[10px] text-[#A7A19A] uppercase">Artwork only</p>
+            <p className="mt-1 font-mono text-[11px] text-[#171717]">₹0 framing</p>
           </div>
         </button>
 
@@ -125,28 +123,28 @@ export function FrameSelector({
                   ? 'Canvas floater frames require a stretched canvas artwork'
                   : frame.description
               }
-              className={`flex min-w-[235px] shrink-0 items-center gap-3.5 border px-3.5 py-3 text-left transition-all sm:min-w-0 ${
+              className={`flex min-w-[235px] shrink-0 items-center gap-3.5 border px-3.5 py-3 text-left transition-colors sm:min-w-0 ${
                 isIncompatibleFloater
-                  ? 'cursor-not-allowed border-[#E7E3DC] bg-[#F4F0E8] opacity-50'
+                  ? 'cursor-not-allowed border-[#171717]/10 bg-[#E8DFD0]/50 opacity-45'
                   : isSelected
-                    ? 'border-[#18181B] bg-white'
-                    : 'border-[#E7E3DC] bg-[#FAF9F6] hover:border-[#B08D57]'
+                    ? 'border-[#171717] bg-white ring-1 ring-[#171717]'
+                    : 'border-[#171717]/15 bg-[#F4EBDD]/60 hover:border-[#244FDC]'
               }`}
             >
               <FrameProfileSwatch frame={frame} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="truncate text-xs font-medium text-[#18181B]">
+                  <span className="truncate text-xs font-medium text-[#171717]">
                     {frame.name}
                   </span>
-                  {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-[#B08D57]" />}
+                  {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-[#244FDC]" />}
                 </div>
-                <p className="mt-0.5 truncate text-[10px] tracking-[0.12em] text-[#77716A] uppercase">
+                <p className="mt-0.5 truncate font-mono text-[10px] tracking-[0.1em] text-[#A7A19A] uppercase">
                   {frame.sku} · {frame.style}
                 </p>
-                <div className="mt-1 flex items-center justify-between text-[11px]">
-                  <span className="text-[#77716A]">{frame.borderWidthInches}&quot; face</span>
-                  <span className="text-[#18181B]">
+                <div className="mt-1 flex items-center justify-between font-mono text-[11px]">
+                  <span className="text-[#171717]/65">{frame.borderWidthInches}&quot; face</span>
+                  <span className="text-[#171717]">
                     {isIncompatibleFloater
                       ? 'Canvas only'
                       : `${formatINR(frame.pricePerRunningFootINR)}/ft`}

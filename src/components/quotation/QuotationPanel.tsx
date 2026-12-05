@@ -29,29 +29,29 @@ export function QuotationPanel({
   return (
     <section
       aria-labelledby="quotation-heading"
-      className="space-y-4 border-t border-[#18181B]/20 pt-5"
+      className="space-y-4 border-t-2 border-[#171717] pt-5"
     >
       <div className="flex items-baseline justify-between">
         <h2
           id="quotation-heading"
-          className="text-[10px] font-medium tracking-[0.22em] text-[#18181B] uppercase"
+          className="font-mono text-[10px] font-medium tracking-[0.22em] text-[#171717] uppercase"
         >
-          Atelier Quotation
+          Atelier Ledger
         </h2>
-        <span className="text-[11px] text-[#77716A]">
-          {isFramed ? 'Outer: ' : 'Size: '}
+        <span className="font-mono text-[11px] text-[#171717]/70">
+          {isFramed ? 'OUTER: ' : 'SIZE: '}
           {formatDimensions(breakdown.outerWidthInches, breakdown.outerHeightInches)}
         </span>
       </div>
 
       <dl className="space-y-2.5 text-sm">
         <div className="flex items-baseline justify-between gap-4">
-          <dt className="text-[#77716A]">
+          <dt className="text-[#171717]/75">
             {selectedPrintLabel
               ? `Archival Print (${selectedPrintLabel})`
               : 'Original Artwork Price'}
           </dt>
-          <dd className="text-[#18181B]">
+          <dd className="font-mono text-xs font-medium text-[#171717]">
             {isSold ? 'Private Collection' : formatINR(breakdown.artworkBasePriceINR)}
           </dd>
         </div>
@@ -59,55 +59,61 @@ export function QuotationPanel({
         {isFramed ? (
           <>
             <div className="flex items-baseline justify-between gap-4">
-              <dt className="text-[#77716A]">
+              <dt className="text-[#171717]/75">
                 Optional Frame:{' '}
-                <span className="text-[#18181B]">
+                <span className="text-[#171717]">
                   {selectedFrame.name} ({selectedFrame.sku})
                 </span>
                 {breakdown.billedPerimeterFeet > 0 && (
-                  <span className="ml-1 text-xs text-[#77716A]">
+                  <span className="ml-1 font-mono text-[11px] text-[#A7A19A]">
                     · {breakdown.billedPerimeterFeet} ft
                   </span>
                 )}
               </dt>
-              <dd className="text-[#18181B]">{formatINR(breakdown.frameCostINR)}</dd>
+              <dd className="font-mono text-xs font-medium text-[#171717]">
+                {formatINR(breakdown.frameCostINR)}
+              </dd>
             </div>
 
             {effectiveMat > 0 && (
               <div className="flex items-baseline justify-between gap-4">
-                <dt className="text-[#77716A]">
+                <dt className="text-[#171717]/75">
                   Optional Matboard ({effectiveMat}&quot; archival)
                 </dt>
-                <dd className="text-[#18181B]">{formatINR(breakdown.matCostINR)}</dd>
+                <dd className="font-mono text-xs font-medium text-[#171717]">
+                  {formatINR(breakdown.matCostINR)}
+                </dd>
               </div>
             )}
 
             {breakdown.glazingCostINR > 0 && (
               <div className="flex items-baseline justify-between gap-4">
-                <dt className="text-[#77716A]">Optional Glazing ({glazingLabel})</dt>
-                <dd className="text-[#18181B]">{formatINR(breakdown.glazingCostINR)}</dd>
+                <dt className="text-[#171717]/75">Optional Glazing ({glazingLabel})</dt>
+                <dd className="font-mono text-xs font-medium text-[#171717]">
+                  {formatINR(breakdown.glazingCostINR)}
+                </dd>
               </div>
             )}
           </>
         ) : (
           <div className="flex items-baseline justify-between gap-4">
-            <dt className="text-[#77716A]">Framing Option</dt>
-            <dd className="text-xs text-[#77716A]">No Frame (Unframed Artwork)</dd>
+            <dt className="text-[#171717]/75">Framing Option</dt>
+            <dd className="font-mono text-xs text-[#A7A19A]">No Frame (Unframed Artwork)</dd>
           </div>
         )}
       </dl>
 
-      <div className="border-t border-[#E7E3DC] pt-4">
+      <div className="border-t border-[#171717]/15 pt-4">
         <div className="flex items-baseline justify-between">
-          <span className="text-[10px] tracking-[0.2em] text-[#77716A] uppercase">
+          <span className="font-mono text-[10px] tracking-[0.2em] text-[#171717]/70 uppercase">
             {isSold ? 'Estimated Framing Reference' : 'Total Price'}
           </span>
-          <span className="font-display text-3xl font-normal text-[#18181B]">
+          <span className="font-serif text-3xl font-normal text-[#171717]">
             {formatINR(breakdown.totalPriceINR)}
           </span>
         </div>
         {!isSold && isFramed && (
-          <p className="mt-1 text-[11px] text-[#77716A]">
+          <p className="mt-1 font-mono text-[11px] text-[#A7A19A]">
             Artwork {formatINR(breakdown.artworkBasePriceINR)} + Optional Framing{' '}
             {formatINR(breakdown.framingSubtotalINR)}
           </p>
@@ -117,7 +123,7 @@ export function QuotationPanel({
       <button
         type="button"
         onClick={onInquire}
-        className="flex w-full items-center justify-center gap-2 bg-[#18181B] px-6 py-4 text-[11px] font-medium tracking-[0.2em] text-[#FAF9F6] uppercase transition-colors hover:bg-[#B08D57]"
+        className="flex w-full items-center justify-center gap-2 bg-[#171717] px-6 py-4 font-mono text-[11px] font-medium tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#E34832]"
       >
         {isSold ? (
           <>

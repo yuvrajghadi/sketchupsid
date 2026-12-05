@@ -470,7 +470,7 @@ export function ArtworkManager() {
         {artworks.map((art) => (
           <div
             key={art.id}
-            className="flex flex-col justify-between border border-[#E7E3DC] bg-white p-4"
+            className="flex min-w-0 flex-col justify-between border border-[#E7E3DC] bg-white p-4"
           >
             <div>
               <div className="flex items-start gap-3">
