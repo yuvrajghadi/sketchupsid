@@ -27,8 +27,10 @@ export function HomePage() {
   const { settings } = useArtistSettings();
   const [selectedMedium, setSelectedMedium] = useState<MediumFilter>('All');
   const [selectedAvailability, setSelectedAvailability] = useState<AvailabilityFilter>('All');
+  const [selectedCategory, setSelectedCategory] = useState<string>('All');
 
   const allArtworks = useMemo(() => artworkService.list(), []);
+  const categories = useMemo(() => artworkService.getCategories(), []);
   const heroArtwork = useMemo(
     () =>
       allArtworks.find((a) => a.featured && a.status === 'available') ??
@@ -42,8 +44,9 @@ export function HomePage() {
       artworkService.list({
         medium: selectedMedium,
         status: selectedAvailability,
+        category: selectedCategory,
       }),
-    [selectedMedium, selectedAvailability]
+    [selectedMedium, selectedAvailability, selectedCategory]
   );
 
   useDocumentMeta({
@@ -219,8 +222,11 @@ export function HomePage() {
         <ArtworkFilters
           selectedMedium={selectedMedium}
           selectedAvailability={selectedAvailability}
+          selectedCategory={selectedCategory}
+          categories={categories}
           onMediumChange={setSelectedMedium}
           onAvailabilityChange={setSelectedAvailability}
+          onCategoryChange={setSelectedCategory}
           totalCount={filteredArtworks.length}
         />
 
@@ -234,6 +240,7 @@ export function HomePage() {
               onClick={() => {
                 setSelectedMedium('All');
                 setSelectedAvailability('All');
+                setSelectedCategory('All');
               }}
               className="mt-6 border-b-2 border-[#E34832] pb-1 font-mono text-[11px] tracking-[0.2em] uppercase transition-colors hover:text-[#E34832]"
             >

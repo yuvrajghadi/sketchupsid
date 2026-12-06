@@ -15,6 +15,7 @@ import {
   getArtistSettings,
   updateArtistSettings,
 } from '../../services/storageService';
+import { artworkService } from '../../services/artworkService';
 import { calculateFramingQuotation } from '../pricing';
 import { formatINR } from '../formatCurrency';
 import { buildWhatsAppUrl } from '../../services/leadService';
@@ -175,5 +176,29 @@ describe('Phase 1: Storage Repository & Persistence', () => {
     const url = buildWhatsAppUrl(updatedSettings.whatsappNumber, lead);
     expect(url).toContain('https://wa.me/919876543210?text=');
     expect(url).toContain(encodeURIComponent(SEED_ARTWORKS[2].title));
+  });
+
+  it('tracks provisional metadata, categories/collections, and safe slug editing', () => {
+    const artworks = artworkService.list();
+    expect(artworks.length).toBe(13);
+    expect(artworks.every((a) => a.isDemo === false)).toBe(true);
+    expect(artworks.every((a) => a.isProvisional === true)).toBe(true);
+
+    const categories = artworkService.getCategories();
+    expect(categories).toContain('Historical Portraits');
+    expect(categories).toContain('Sacred & Devotional');
+    expect(categories).toContain('Portrait Studies');
+
+    const historical = artworkService.list({ category: 'Historical Portraits' });
+    expect(historical.length).toBe(4);
+
+    const updated = updateArtwork(SEED_ARTWORKS[0].id, {
+      isProvisional: false,
+      slug: 'shivaji-maharaj-verified',
+      category: 'Royal Commissions',
+    });
+    expect(updated?.isProvisional).toBe(false);
+    expect(updated?.slug).toBe('shivaji-maharaj-verified');
+    expect(getArtworkBySlug('shivaji-maharaj-verified')?.category).toBe('Royal Commissions');
   });
 });

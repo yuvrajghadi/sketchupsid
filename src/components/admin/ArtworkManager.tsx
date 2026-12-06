@@ -1,5 +1,5 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
-import { Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
+import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { AlertTriangle, CheckCircle2, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import type {
   Artwork,
   ArtworkCreateInput,
@@ -8,7 +8,8 @@ import type {
   PrintSizeOption,
 } from '../../types/artwork';
 import { artworkService } from '../../services/artworkService';
-import { readImageFileAsDataUrl } from '../../utils/imageUtils';
+import { getStorageHealth } from '../../services/storageService';
+import { processUploadedArtworkImage } from '../../utils/imageUtils';
 import { formatDimensions, formatINR } from '../../utils/formatCurrency';
 import { StatusBadge } from '../common/StatusBadge';
 import { ArtworkImage } from '../common/ArtworkImage';
@@ -21,22 +22,33 @@ const MEDIUM_OPTIONS: ArtworkMedium[] = [
   'Fine Art Print',
 ];
 
+const COLLECTION_SUGGESTIONS = [
+  'Historical Portraits',
+  'Sacred & Devotional',
+  'Portrait Studies',
+  'Abstract',
+  'Landscapes',
+];
+
 const EMPTY_FORM: ArtworkCreateInput = {
   title: '',
   slug: '',
-  artistName: 'sketchupsid',
-  medium: 'Oil on Canvas',
+  artistName: 'SKETCH_UP_SID',
+  medium: 'Acrylic on Canvas',
   year: new Date().getFullYear(),
-  widthInches: 24,
-  heightInches: 30,
-  depthInches: 1.5,
-  basePriceINR: 35000,
+  widthInches: 16,
+  heightInches: 20,
+  depthInches: 0.75,
+  basePriceINR: 25000,
   status: 'available',
   isStretchedCanvas: true,
   imageUrl: '',
   description: '',
   provenance: 'Direct from the artist studio.',
   featured: false,
+  category: 'Portrait Studies',
+  isProvisional: false,
+  isDemo: false,
   printSizes: [],
 };
 
@@ -46,13 +58,34 @@ export function ArtworkManager() {
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState<ArtworkCreateInput>(EMPTY_FORM);
   const [uploadError, setUploadError] = useState('');
+  const [uploadMeta, setUploadMeta] = useState('');
+  const [storageWarning, setStorageWarning] = useState<string | null>(
+    () => getStorageHealth().quotaWarning
+  );
 
-  const reload = () => setArtworks(artworkService.list());
+  const reload = () => {
+    setArtworks(artworkService.list());
+    setStorageWarning(getStorageHealth().quotaWarning);
+  };
+
+  const categorySuggestions = useMemo(() => {
+    const merged = new Set(COLLECTION_SUGGESTIONS);
+    for (const art of artworks) {
+      if (art.category?.trim()) merged.add(art.category.trim());
+    }
+    return Array.from(merged);
+  }, [artworks]);
+
+  const provisionalCount = useMemo(
+    () => artworks.filter((a) => a.isProvisional).length,
+    [artworks]
+  );
 
   const openCreate = () => {
     setEditingId(null);
     setForm({ ...EMPTY_FORM, printSizes: [] });
     setUploadError('');
+    setUploadMeta('');
     setFormOpen(true);
   };
 
@@ -60,9 +93,13 @@ export function ArtworkManager() {
     setEditingId(artwork.id);
     setForm({
       ...artwork,
+      category: artwork.category ?? '',
+      isProvisional: Boolean(artwork.isProvisional),
+      isDemo: Boolean(artwork.isDemo),
       printSizes: artwork.printSizes ? artwork.printSizes.map((p) => ({ ...p })) : [],
     });
     setUploadError('');
+    setUploadMeta('');
     setFormOpen(true);
   };
 
@@ -70,11 +107,20 @@ export function ArtworkManager() {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploadError('');
+    setUploadMeta('');
     try {
-      const dataUrl = await readImageFileAsDataUrl(file);
-      setForm((prev) => ({ ...prev, imageUrl: dataUrl }));
-    } catch {
-      setUploadError('Could not process that image file. Try a JPEG or PNG.');
+      const processed = await processUploadedArtworkImage(file);
+      setForm((prev) => ({ ...prev, imageUrl: processed.dataUrl }));
+      const kb = Math.round(processed.estimatedBytes / 1024);
+      setUploadMeta(
+        `Loaded ${processed.naturalWidth} × ${processed.naturalHeight}px (aspect preserved, ~${kb} KB stored)`
+      );
+    } catch (err) {
+      setUploadError(
+        err instanceof Error
+          ? err.message
+          : 'Could not process that image file. Try a JPEG, PNG, or WebP.'
+      );
     }
   };
 
@@ -117,6 +163,10 @@ export function ArtworkManager() {
     const payload: ArtworkCreateInput = {
       ...form,
       title: form.title.trim(),
+      slug: form.slug.trim(),
+      category: form.category?.trim() || undefined,
+      isProvisional: Boolean(form.isProvisional),
+      isDemo: Boolean(form.isDemo),
       printSizes:
         form.status === 'print_edition' && form.printSizes?.length ? form.printSizes : undefined,
     };
@@ -128,6 +178,11 @@ export function ArtworkManager() {
     }
     reload();
     setFormOpen(false);
+  };
+
+  const handleMarkVerified = (art: Artwork) => {
+    artworkService.update(art.id, { isProvisional: false });
+    reload();
   };
 
   const handleDelete = (id: string, title: string) => {
@@ -145,7 +200,7 @@ export function ArtworkManager() {
             Artwork Catalogue ({artworks.length})
           </h2>
           <p className="text-xs text-[#77716A]">
-            Add original paintings, mark pieces sold, or configure archival print edition sizes.
+            Add original paintings, verify provisional details, organize collections, or configure print edition sizes.
           </p>
         </div>
         <button
@@ -157,6 +212,24 @@ export function ArtworkManager() {
           Add Artwork
         </button>
       </div>
+
+      {provisionalCount > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-[#C88424]/40 bg-[#FFF8EB] px-4 py-3 text-xs text-[#6B4610]">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-[#C88424]" />
+            <span>
+              <strong>{provisionalCount}</strong>{' '}
+              {provisionalCount === 1 ? 'artwork has' : 'artworks have'} provisional metadata (titles, dimensions, years, or prices pending artist confirmation). Edit each entry or click Mark Verified once confirmed.
+            </span>
+          </div>
+        </div>
+      )}
+
+      {storageWarning && (
+        <div className="border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-800">
+          {storageWarning}
+        </div>
+      )}
 
       {formOpen && (
         <form
@@ -309,7 +382,7 @@ export function ArtworkManager() {
               />
             </div>
 
-            <div className="flex items-end gap-5 pb-2">
+            <div className="flex flex-wrap items-end gap-5 pb-2 lg:col-span-3">
               <label className="inline-flex items-center gap-2 text-xs text-[#18181B]">
                 <input
                   type="checkbox"
@@ -328,20 +401,68 @@ export function ArtworkManager() {
                 />
                 Featured Hero
               </label>
+              <label className="inline-flex items-center gap-2 text-xs text-[#18181B]">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.isProvisional)}
+                  onChange={(e) => setForm((p) => ({ ...p, isProvisional: e.target.checked }))}
+                />
+                Provisional Metadata (Unverified)
+              </label>
+              <label className="inline-flex items-center gap-2 text-xs text-[#18181B]">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.isDemo)}
+                  onChange={(e) => setForm((p) => ({ ...p, isDemo: e.target.checked }))}
+                />
+                Demonstration Work
+              </label>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium tracking-[0.12em] text-[#77716A] uppercase">
+                Category / Collection
+              </label>
+              <input
+                type="text"
+                list="artwork-collection-suggestions"
+                value={form.category ?? ''}
+                onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
+                placeholder="e.g. Historical Portraits"
+                className="mt-1 w-full border border-[#E7E3DC] bg-[#FAF9F6] px-3 py-2 text-sm"
+              />
+              <datalist id="artwork-collection-suggestions">
+                {categorySuggestions.map((cat) => (
+                  <option key={cat} value={cat} />
+                ))}
+              </datalist>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium tracking-[0.12em] text-[#77716A] uppercase">
+                URL Slug
+              </label>
+              <input
+                type="text"
+                value={form.slug}
+                onChange={(e) => setForm((p) => ({ ...p, slug: e.target.value }))}
+                placeholder="auto-generated-from-title"
+                className="mt-1 w-full border border-[#E7E3DC] bg-[#FAF9F6] px-3 py-2 text-sm"
+              />
             </div>
           </div>
 
-          {/* Image URL or Upload */}
+          {/* Image URL, Upload & Aspect-Preserved Live Preview */}
           <div className="grid gap-4 sm:grid-cols-12 sm:items-end">
-            <div className="sm:col-span-8">
+            <div className="sm:col-span-6">
               <label className="block text-[11px] font-medium tracking-[0.12em] text-[#77716A] uppercase">
-                Artwork Image URL (or upload below)
+                Artwork Image URL (or upload)
               </label>
               <input
                 type="text"
                 value={form.imageUrl}
                 onChange={(e) => setForm((p) => ({ ...p, imageUrl: e.target.value }))}
-                placeholder="https://... (leave blank for procedural preview fallback)"
+                placeholder="https://... or /artworks/... (leave blank for procedural fallback)"
                 className="mt-1 w-full border border-[#E7E3DC] bg-[#FAF9F6] px-3 py-2 text-sm"
               />
             </div>
@@ -357,7 +478,22 @@ export function ArtworkManager() {
                 />
               </label>
             </div>
+            <div className="sm:col-span-2 flex justify-center border border-[#E7E3DC] bg-[#F5F2EB] p-2">
+              <div className="h-16 w-20 flex items-center justify-center">
+                <ArtworkImage
+                  artwork={{
+                    id: editingId || 'preview-draft',
+                    title: form.title || 'Draft Preview',
+                    medium: form.medium,
+                    widthInches: form.widthInches,
+                    heightInches: form.heightInches,
+                    imageUrl: form.imageUrl,
+                  }}
+                />
+              </div>
+            </div>
           </div>
+          {uploadMeta && <p className="text-xs text-[#2F6B48]">{uploadMeta}</p>}
           {uploadError && <p className="text-xs text-red-600">{uploadError}</p>}
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -478,11 +614,28 @@ export function ArtworkManager() {
                   <ArtworkImage artwork={art} />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <StatusBadge status={art.status} className="mb-1.5" />
+                  <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                    <StatusBadge status={art.status} />
+                    {art.isProvisional && (
+                      <span className="border border-[#C88424]/45 bg-[#FFF8EB] px-1.5 py-0.5 text-[10px] font-medium tracking-[0.06em] text-[#8A5A12] uppercase">
+                        Provisional
+                      </span>
+                    )}
+                    {art.isDemo && (
+                      <span className="border border-[#E7E3DC] bg-[#F5F2EB] px-1.5 py-0.5 text-[10px] tracking-[0.06em] text-[#77716A] uppercase">
+                        Demo
+                      </span>
+                    )}
+                  </div>
                   <h3 className="font-editorial truncate text-lg text-[#18181B]">{art.title}</h3>
                   <p className="text-xs text-[#77716A]">
-                    {art.medium} · {formatDimensions(art.widthInches, art.heightInches)}
+                    {art.medium} · {formatDimensions(art.widthInches, art.heightInches)} · {art.year}
                   </p>
+                  {art.category && (
+                    <p className="mt-0.5 text-[11px] tracking-[0.06em] text-[#77716A] uppercase">
+                      {art.category}
+                    </p>
+                  )}
                   <p className="mt-1 text-sm font-medium text-[#18181B]">
                     {formatINR(art.basePriceINR)}
                   </p>
@@ -490,7 +643,17 @@ export function ArtworkManager() {
               </div>
             </div>
 
-            <div className="mt-4 flex items-center justify-end gap-2 border-t border-[#E7E3DC] pt-3">
+            <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[#E7E3DC] pt-3">
+              {art.isProvisional && (
+                <button
+                  type="button"
+                  onClick={() => handleMarkVerified(art)}
+                  className="inline-flex items-center gap-1 border border-[#2F6B48]/40 bg-[#EFF7F2] px-2.5 py-1.5 text-xs text-[#2F6B48] hover:border-[#2F6B48]"
+                >
+                  <CheckCircle2 className="h-3 w-3" />
+                  Mark Verified
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => openEdit(art)}

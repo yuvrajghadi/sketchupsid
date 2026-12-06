@@ -34,6 +34,35 @@ export interface GalleryRepository {
 }
 
 const memoryFallback = new Map<string, string>();
+let lastStorageQuotaExceeded = false;
+
+export interface StorageHealth {
+  persistedToLocalStorage: boolean;
+  estimatedBytesUsed: number;
+  quotaWarning: string | null;
+}
+
+export function getStorageHealth(): StorageHealth {
+  let estimatedBytesUsed = 0;
+  const storage = getStorage();
+  if (storage) {
+    try {
+      for (const key of Object.values(STORAGE_KEYS)) {
+        const val = storage.getItem(key);
+        if (val) estimatedBytesUsed += val.length * 2;
+      }
+    } catch {
+      // ignore read estimation errors
+    }
+  }
+  return {
+    persistedToLocalStorage: !lastStorageQuotaExceeded && storage !== null,
+    estimatedBytesUsed,
+    quotaWarning: lastStorageQuotaExceeded
+      ? 'Browser storage quota was exceeded when saving. Large uploaded images are kept only in memory for this session—use a smaller image or host large files in public/artworks/.'
+      : null,
+  };
+}
 
 function getStorage(): Storage | null {
   try {
@@ -63,9 +92,15 @@ function writeRaw(key: string, value: string): void {
   if (storage) {
     try {
       storage.setItem(key, value);
+      if (key === STORAGE_KEYS.CATALOG) {
+        lastStorageQuotaExceeded = false;
+      }
       return;
     } catch {
       // Fallback to in-memory map if quota exceeded
+      if (key === STORAGE_KEYS.CATALOG) {
+        lastStorageQuotaExceeded = true;
+      }
     }
   }
   memoryFallback.set(key, value);
@@ -161,7 +196,16 @@ function ensureInitialized(): void {
   }
 }
 
-const USER_ARTWORK_MIGRATION_KEY = 'art_gallery_sketchupsid_v1_added';
+const USER_ARTWORK_MIGRATION_KEY = 'art_gallery_sketchupsid_v2_public_artworks';
+
+const LEGACY_PLACEHOLDER_IDS = new Set([
+  'art-solstice-estuary',
+  'art-nocturne-ochre',
+  'art-quiet-geometry',
+  'art-monsoon-study',
+  'art-remnants-amber',
+  'art-coastal-light-print',
+]);
 
 export function getArtworks(): Artwork[] {
   ensureInitialized();
@@ -171,21 +215,41 @@ export function getArtworks(): Artwork[] {
     writeRaw(USER_ARTWORK_MIGRATION_KEY, '1');
     return [...SEED_ARTWORKS];
   }
-  const userArtwork = SEED_ARTWORKS[0];
-  if (
-    userArtwork &&
-    readRaw(USER_ARTWORK_MIGRATION_KEY) === null &&
-    !parsed.some((a) => a.id === userArtwork.id)
-  ) {
-    const migrated = [userArtwork, ...parsed];
+  if (readRaw(USER_ARTWORK_MIGRATION_KEY) === null) {
+    // Replace legacy demo placeholders while keeping any custom user-created artworks
+    const customOnly = parsed.filter(
+      (a) => !LEGACY_PLACEHOLDER_IDS.has(a.id) && !SEED_ARTWORKS.some((s) => s.id === a.id)
+    );
+    const migrated = [...customOnly, ...SEED_ARTWORKS];
     writeRaw(STORAGE_KEYS.CATALOG, JSON.stringify(migrated));
     writeRaw(USER_ARTWORK_MIGRATION_KEY, '1');
     return migrated;
   }
-  if (readRaw(USER_ARTWORK_MIGRATION_KEY) === null) {
-    writeRaw(USER_ARTWORK_MIGRATION_KEY, '1');
+  // Backfill newly introduced collection/provisional flags on untouched seed entries
+  const seedMap = new Map(SEED_ARTWORKS.map((s) => [s.id, s]));
+  let backfilled = false;
+  const normalized = parsed.map((item) => {
+    const seed = seedMap.get(item.id);
+    if (!seed) return item;
+    if (
+      item.category === undefined ||
+      item.isProvisional === undefined ||
+      item.isDemo === undefined
+    ) {
+      backfilled = true;
+      return {
+        ...item,
+        category: item.category ?? seed.category,
+        isProvisional: item.isProvisional ?? seed.isProvisional,
+        isDemo: item.isDemo ?? seed.isDemo,
+      };
+    }
+    return item;
+  });
+  if (backfilled) {
+    writeRaw(STORAGE_KEYS.CATALOG, JSON.stringify(normalized));
   }
-  return parsed;
+  return normalized;
 }
 
 export function getArtworkBySlug(slug: string): Artwork | null {
@@ -223,10 +287,38 @@ export function updateArtwork(id: string, patch: ArtworkUpdateInput): Artwork | 
   if (idx === -1) return null;
 
   const existing = artworks[idx];
+  let resolvedSlug = existing.slug;
+  if (patch.slug !== undefined && patch.slug.trim()) {
+    const baseSlug = slugify(patch.slug);
+    let candidate = baseSlug;
+    let suffix = 2;
+    while (artworks.some((a) => a.id !== id && a.slug === candidate)) {
+      candidate = `${baseSlug}-${suffix++}`;
+    }
+    resolvedSlug = candidate;
+  }
+
   const updated: Artwork = {
     ...existing,
     ...patch,
     id: existing.id,
+    slug: resolvedSlug,
+    widthInches:
+      patch.widthInches !== undefined
+        ? Math.max(1, Number(patch.widthInches) || existing.widthInches)
+        : existing.widthInches,
+    heightInches:
+      patch.heightInches !== undefined
+        ? Math.max(1, Number(patch.heightInches) || existing.heightInches)
+        : existing.heightInches,
+    depthInches:
+      patch.depthInches !== undefined
+        ? Math.max(0.05, Number(patch.depthInches) || existing.depthInches)
+        : existing.depthInches,
+    basePriceINR:
+      patch.basePriceINR !== undefined
+        ? Math.max(0, Math.round(Number(patch.basePriceINR) || 0))
+        : existing.basePriceINR,
   };
   const next = [...artworks];
   next[idx] = updated;
@@ -402,7 +494,9 @@ export function getArtistSettings(): ArtistSettings {
     return { ...DEFAULT_ARTIST_SETTINGS };
   }
   const migratedArtistName =
-    !parsed.artistName || parsed.artistName === 'Atelier Portfolio'
+    !parsed.artistName ||
+    parsed.artistName === 'Atelier Portfolio' ||
+    parsed.artistName === 'sketchupsid'
       ? DEFAULT_ARTIST_SETTINGS.artistName
       : parsed.artistName;
   return {

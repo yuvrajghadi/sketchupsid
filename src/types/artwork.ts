@@ -33,6 +33,9 @@ export interface Artwork {
   provenance: string;
   printSizes?: PrintSizeOption[];
   featured?: boolean;
+  category?: string;
+  isProvisional?: boolean;
+  isDemo?: boolean;
 }
 
 export type ArtworkCreateInput = Omit<Artwork, 'id'> & { id?: string };

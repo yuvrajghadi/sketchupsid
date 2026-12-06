@@ -179,33 +179,98 @@ export function generateProceduralArtworkDataUrl(seedInput: ProceduralArtSeed): 
   return dataUrl;
 }
 
+export interface ProcessedUploadImage {
+  dataUrl: string;
+  naturalWidth: number;
+  naturalHeight: number;
+  estimatedBytes: number;
+}
+
+const MAX_STORAGE_DATA_URL_CHARS = 1_100_000;
+
 /**
- * Reads an uploaded File as a compressed Data URL suitable for localStorage persistence.
+ * Processes an uploaded File into a browser-safe Data URL while preserving
+ * the exact original aspect ratio (never cropped or stretched) and keeping
+ * encoded size compact enough for localStorage persistence.
  */
-export function readImageFileAsDataUrl(file: File, maxDimension = 1400): Promise<string> {
+export function processUploadedArtworkImage(
+  file: File,
+  maxDimension = 1400
+): Promise<ProcessedUploadImage> {
   return new Promise((resolve, reject) => {
+    if (file.type && !file.type.startsWith('image/')) {
+      reject(new Error('Unsupported file type. Please choose a JPEG, PNG, or WebP image.'));
+      return;
+    }
+
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Failed to read image file.'));
     reader.onload = () => {
       const img = new Image();
       img.onerror = () => reject(new Error('Invalid image format.'));
       img.onload = () => {
-        const scale = Math.min(1, maxDimension / Math.max(img.width, img.height));
-        const targetW = Math.max(1, Math.round(img.width * scale));
-        const targetH = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = targetW;
-        canvas.height = targetH;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(String(reader.result));
+        const naturalWidth = Math.max(1, img.naturalWidth || img.width);
+        const naturalHeight = Math.max(1, img.naturalHeight || img.height);
+        const scale = Math.min(1, maxDimension / Math.max(naturalWidth, naturalHeight));
+        let targetW = Math.max(1, Math.round(naturalWidth * scale));
+        let targetH = Math.max(1, Math.round(naturalHeight * scale));
+
+        const renderCandidate = (w: number, h: number, quality: number): string | null => {
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return null;
+          ctx.drawImage(img, 0, 0, w, h);
+          return canvas.toDataURL('image/jpeg', quality);
+        };
+
+        let dataUrl = renderCandidate(targetW, targetH, 0.86);
+        if (!dataUrl) {
+          const rawResult = String(reader.result);
+          resolve({
+            dataUrl: rawResult,
+            naturalWidth,
+            naturalHeight,
+            estimatedBytes: rawResult.length,
+          });
           return;
         }
-        ctx.drawImage(img, 0, 0, targetW, targetH);
-        resolve(canvas.toDataURL('image/jpeg', 0.86));
+
+        // If a dense texture exceeds ~1.1M chars, step down quality or max dimension
+        // while locking the exact width:height ratio.
+        const qualities = [0.78, 0.68, 0.58];
+        for (const q of qualities) {
+          if (dataUrl.length <= MAX_STORAGE_DATA_URL_CHARS) break;
+          const retry = renderCandidate(targetW, targetH, q);
+          if (retry) dataUrl = retry;
+        }
+
+        if (dataUrl.length > MAX_STORAGE_DATA_URL_CHARS) {
+          const smallerScale = Math.min(1, 960 / Math.max(naturalWidth, naturalHeight));
+          targetW = Math.max(1, Math.round(naturalWidth * smallerScale));
+          targetH = Math.max(1, Math.round(naturalHeight * smallerScale));
+          const compact = renderCandidate(targetW, targetH, 0.72);
+          if (compact) dataUrl = compact;
+        }
+
+        resolve({
+          dataUrl,
+          naturalWidth,
+          naturalHeight,
+          estimatedBytes: dataUrl.length,
+        });
       };
       img.src = String(reader.result);
     };
     reader.readAsDataURL(file);
   });
+}
+
+/**
+ * Reads an uploaded File as a compressed Data URL suitable for localStorage persistence.
+ */
+export async function readImageFileAsDataUrl(file: File, maxDimension = 1400): Promise<string> {
+  const processed = await processUploadedArtworkImage(file, maxDimension);
+  return processed.dataUrl;
 }

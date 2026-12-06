@@ -43,7 +43,7 @@ export function Header() {
             aria-hidden="true"
             className="h-2.5 w-2.5 rounded-full bg-[#E34832] transition-transform duration-300 group-hover:scale-125"
           />
-          <span className="font-sans text-lg font-bold tracking-[0.24em] text-[#171717] uppercase sm:text-xl">
+          <span className="font-sans text-base font-bold tracking-[0.18em] text-[#171717] uppercase sm:text-xl sm:tracking-[0.24em]">
             {settings.artistName}
           </span>
           <span className="hidden border-l border-[#171717]/20 pl-3 font-mono text-[10px] tracking-[0.22em] text-[#A7A19A] uppercase sm:inline">

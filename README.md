@@ -1,4 +1,4 @@
-# sketchupsid — Artist Portfolio & Custom Framing Studio
+# SKETCH_UP_SID — Artist Portfolio & Custom Framing Studio
 
 A luxury editorial artist portfolio and real-time custom framing studio built with **React**, **TypeScript**, **Vite**, **Tailwind CSS**, **HTML5 Canvas**, and **Three.js (`@react-three/fiber` + `@react-three/drei`)**.
 

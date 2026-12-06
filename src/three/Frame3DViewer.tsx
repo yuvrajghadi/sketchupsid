@@ -170,7 +170,40 @@ function FramedArtworkMesh({
     }
     img.onload = () => {
       if (!active) return;
-      const tex = new THREE.Texture(img);
+      const imgAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+      const boxAspect = artWidthInches / Math.max(1, artHeightInches);
+      let tex: THREE.Texture;
+      if (Math.abs(imgAspect - boxAspect) > 0.02) {
+        const texW = 1024;
+        const texH = Math.max(256, Math.round(texW / boxAspect));
+        const offscreen = document.createElement('canvas');
+        offscreen.width = texW;
+        offscreen.height = texH;
+        const octx = offscreen.getContext('2d');
+        if (octx) {
+          octx.fillStyle = '#EAE5DC';
+          octx.fillRect(0, 0, texW, texH);
+          let drawW = texW;
+          let drawH = texH;
+          let drawX = 0;
+          let drawY = 0;
+          if (imgAspect > boxAspect) {
+            drawW = texW;
+            drawH = texW / imgAspect;
+            drawY = (texH - drawH) / 2;
+          } else {
+            drawH = texH;
+            drawW = texH * imgAspect;
+            drawX = (texW - drawW) / 2;
+          }
+          octx.drawImage(img, drawX, drawY, drawW, drawH);
+          tex = new THREE.CanvasTexture(offscreen);
+        } else {
+          tex = new THREE.Texture(img);
+        }
+      } else {
+        tex = new THREE.Texture(img);
+      }
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = 4;
       tex.needsUpdate = true;
@@ -188,7 +221,7 @@ function FramedArtworkMesh({
         upgradedTexture.dispose();
       }
     };
-  }, [artwork.imageUrl]);
+  }, [artwork.imageUrl, artWidthInches, artHeightInches]);
 
   // Procedural frame finish texture with proper disposal
   const frameTexture = useMemo(() => {

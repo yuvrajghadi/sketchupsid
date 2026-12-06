@@ -68,7 +68,7 @@ describe('Artwork-First Portfolio & Optional Framing Studio Integration Tests', 
     });
 
     // Primary navigation & brand name
-    expect(container.querySelector('header')?.textContent).toContain('sketchupsid');
+    expect(container.querySelector('header')?.textContent).toContain('SKETCH_UP_SID');
     const navText = container.querySelector('header nav')?.textContent ?? '';
     expect(navText).toContain('Gallery');
     expect(navText).toContain('About');
@@ -77,16 +77,16 @@ describe('Artwork-First Portfolio & Optional Framing Studio Integration Tests', 
 
     // Homepage shows user artwork + exhibition plates without "Preview Frame" or "Open Framing Studio"
     expect(container.textContent).toContain('Chhatrapati Shivaji Maharaj');
-    expect(container.textContent).toContain('Solstice Over the Estuary');
-    expect(container.textContent).toContain('7 works');
+    expect(container.textContent).toContain('Shri Vitthal (Pandharpur Devotional Study)');
+    expect(container.textContent).toContain('13 works');
     expect(container.textContent).not.toContain('Preview Frame');
     expect(container.textContent).not.toContain('Open Framing Studio');
 
-    const oilTab = Array.from(container.querySelectorAll('[role="tab"]')).find(
-      (el) => el.textContent?.trim() === 'Oil'
+    const acrylicTab = Array.from(container.querySelectorAll('[role="tab"]')).find(
+      (el) => el.textContent?.trim() === 'Acrylic'
     ) as HTMLButtonElement;
     await act(async () => {
-      oilTab.click();
+      acrylicTab.click();
     });
     expect(container.textContent).toContain('2 works');
 
@@ -104,11 +104,11 @@ describe('Artwork-First Portfolio & Optional Framing Studio Integration Tests', 
       soldFilter.click();
     });
     expect(container.textContent).toContain('1 work');
-    expect(container.textContent).toContain('Remnants of Amber & Limestone');
+    expect(container.textContent).toContain('MS Dhoni (Graphite Portrait)');
   });
 
   it('supports direct unframed artwork inquiry without entering framing studio', async () => {
-    window.history.pushState({}, '', '/artwork/solstice-over-the-estuary');
+    window.history.pushState({}, '', '/artwork/chhatrapati-shivaji-maharaj');
 
     await act(async () => {
       root.render(<App />);
@@ -130,7 +130,7 @@ describe('Artwork-First Portfolio & Optional Framing Studio Integration Tests', 
     const dialog = container.querySelector('[role="dialog"]');
     expect(dialog).not.toBeNull();
     expect(dialog!.textContent).toContain('Unframed (Artwork Only)');
-    expect(dialog!.textContent).toContain('₹68,000');
+    expect(dialog!.textContent).toContain('₹25,000');
 
     const nameInput = dialog!.querySelector('input[type="text"]') as HTMLInputElement;
     const phoneInput = dialog!.querySelector('input[type="tel"]') as HTMLInputElement;
@@ -151,7 +151,7 @@ describe('Artwork-First Portfolio & Optional Framing Studio Integration Tests', 
   });
 
   it('opens optional framing studio on demand, preserves selection on return, and supports separated pricing', async () => {
-    window.history.pushState({}, '', '/artwork/solstice-over-the-estuary');
+    window.history.pushState({}, '', '/artwork/chhatrapati-shivaji-maharaj');
 
     await act(async () => {
       root.render(<App />);
@@ -192,7 +192,8 @@ describe('Artwork-First Portfolio & Optional Framing Studio Integration Tests', 
     await act(async () => {
       matBtn15.click();
     });
-    expect(container.textContent).toContain('42" × 30"');
+    // 16"x20" + 2*1.5 (mat) + 2*1.5 (oak) = 22" x 26"
+    expect(container.textContent).toContain('22" × 26"');
     expect(container.textContent).toContain('Original Artwork Price');
     expect(container.textContent).toContain('Optional Frame');
     expect(container.textContent).toContain('Optional Matboard');
@@ -229,7 +230,7 @@ describe('Artwork-First Portfolio & Optional Framing Studio Integration Tests', 
   });
 
   it('displays sold artwork commission CTA and Admin leads + local demo notice', async () => {
-    window.history.pushState({}, '', '/artwork/remnants-of-amber-and-limestone');
+    window.history.pushState({}, '', '/artwork/ms-dhoni-graphite-portrait');
 
     await act(async () => {
       root.render(<App />);
@@ -247,6 +248,84 @@ describe('Artwork-First Portfolio & Optional Framing Studio Integration Tests', 
     });
 
     expect(container.textContent).toContain('Local Demo — Not Protected for Production');
-    expect(container.textContent).toContain('Artwork Catalogue (7)');
+    expect(container.textContent).toContain('Artwork Catalogue (13)');
+    expect(container.textContent).toContain('13 artworks have provisional metadata');
+
+    const verifyBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mark Verified')
+    ) as HTMLButtonElement;
+    expect(verifyBtn).toBeTruthy();
+    await act(async () => {
+      verifyBtn.click();
+    });
+    expect(container.textContent).toContain('12 artworks have provisional metadata');
+  });
+
+  it('filters exhibition archive by collection and supports full framed inquiry with WhatsApp URL', async () => {
+    localStorage.setItem(
+      'art_gallery_settings_v1',
+      JSON.stringify({ whatsappNumber: '+91 98765 43210' })
+    );
+
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const historicalCollectionBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.trim() === 'Historical Portraits'
+    ) as HTMLButtonElement;
+    expect(historicalCollectionBtn).toBeTruthy();
+    await act(async () => {
+      historicalCollectionBtn.click();
+    });
+    expect(container.textContent).toContain('4 works');
+
+    await act(async () => {
+      root.unmount();
+    });
+    window.history.pushState({}, '', '/artwork/chhatrapati-shivaji-maharaj?customize=frame');
+    root = createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const oakBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Nordic Natural Oak')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      oakBtn.click();
+    });
+
+    const requestQuoteBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Inquire') || b.textContent?.includes('Quotation')
+    ) as HTMLButtonElement;
+    expect(requestQuoteBtn).toBeTruthy();
+    await act(async () => {
+      requestQuoteBtn.click();
+    });
+
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog!.textContent).toContain('Nordic Natural Oak');
+
+    const nameInput = dialog!.querySelector('input[type="text"]') as HTMLInputElement;
+    const phoneInput = dialog!.querySelector('input[type="tel"]') as HTMLInputElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(nameInput, 'Rohan Kulkarni');
+      nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(phoneInput, '+91 98111 22334');
+      phoneInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const form = dialog!.querySelector('form')!;
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    const whatsappLink = dialog!.querySelector('a[href^="https://wa.me/"]') as HTMLAnchorElement;
+    expect(whatsappLink).not.toBeNull();
+    expect(whatsappLink.href).toContain('https://wa.me/919876543210?text=');
+    expect(whatsappLink.href).toContain(encodeURIComponent('Nordic Natural Oak'));
   });
 });

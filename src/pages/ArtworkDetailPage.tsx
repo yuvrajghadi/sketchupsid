@@ -286,7 +286,10 @@ export function ArtworkDetailPage() {
               <h1 className="font-serif mt-2.5 text-4xl leading-[1.06] font-light text-[#171717] sm:text-5xl">
                 {artwork.title}
               </h1>
-              <p className="mt-2 font-sans text-sm text-[#171717]/70">{artwork.medium}</p>
+              <p className="mt-2 font-sans text-sm text-[#171717]/70">
+                {artwork.medium}
+                {artwork.category ? ` · ${artwork.category}` : ''}
+              </p>
             </div>
 
             {/* Price Line */}
@@ -362,6 +365,11 @@ export function ArtworkDetailPage() {
                 Provenance
               </span>
               <p className="mt-1.5 leading-relaxed text-[#171717]/75">{artwork.provenance}</p>
+              {artwork.isProvisional && (
+                <p className="mt-2 font-mono text-[10px] tracking-[0.12em] text-[#77716A] uppercase">
+                  Dimensions &amp; pricing note: provisional studio details confirmed on direct inquiry.
+                </p>
+              )}
             </div>
 
             {/* Preserved Optional Framing Summary */}

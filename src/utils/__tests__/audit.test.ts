@@ -12,15 +12,15 @@ describe('Phase 6 Audit: Complete Workflow & Edge Cases', () => {
   });
 
   it('filters artworks cleanly by medium and availability', () => {
-    expect(artworkService.list({ medium: 'Oil on Canvas' }).length).toBeGreaterThanOrEqual(2);
+    expect(artworkService.list({ medium: 'Acrylic on Canvas' }).length).toBeGreaterThanOrEqual(2);
     expect(artworkService.list({ status: 'sold' }).length).toBe(1);
     expect(artworkService.list({ status: 'print_edition' }).length).toBe(1);
-    expect(artworkService.list({ medium: 'Watercolor', status: 'available' }).length).toBe(1);
+    expect(artworkService.list({ medium: 'Mixed Media', status: 'available' }).length).toBeGreaterThanOrEqual(5);
   });
 
   it('manages frames CRUD and canvas compatibility filtering', () => {
-    const watercolor = artworkService.list({ medium: 'Watercolor' })[0];
-    const compatible = frameService.listCompatibleForArtwork(watercolor);
+    const paperWork = artworkService.list({ medium: 'Mixed Media' })[0];
+    const compatible = frameService.listCompatibleForArtwork(paperWork);
     expect(compatible.every((f) => !f.isFloater)).toBe(true);
 
     const added = frameService.create({

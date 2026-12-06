@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Artwork } from '../../types/artwork';
 import { generateProceduralArtworkDataUrl } from '../../utils/imageUtils';
 
@@ -17,6 +17,10 @@ export function ArtworkImage({
   alt,
 }: ArtworkImageProps) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [artwork.imageUrl]);
 
   const fallbackSrc = useMemo(
     () =>
@@ -38,7 +42,7 @@ export function ArtworkImage({
         src={effectiveSrc}
         alt={alt ?? `${artwork.title} — ${artwork.medium}`}
         loading="eager"
-        decoding="async"
+        decoding="sync"
         onError={() => {
           if (!failed) {
             setFailed(true);

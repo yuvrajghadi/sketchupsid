@@ -6,8 +6,11 @@ export type AvailabilityFilter = 'All' | ArtworkStatus;
 interface ArtworkFiltersProps {
   selectedMedium: MediumFilter;
   selectedAvailability: AvailabilityFilter;
+  selectedCategory?: string;
+  categories?: string[];
   onMediumChange: (medium: MediumFilter) => void;
   onAvailabilityChange: (status: AvailabilityFilter) => void;
+  onCategoryChange?: (category: string) => void;
   totalCount: number;
 }
 
@@ -30,8 +33,11 @@ const AVAILABILITY_TABS: { value: AvailabilityFilter; label: string }[] = [
 export function ArtworkFilters({
   selectedMedium,
   selectedAvailability,
+  selectedCategory = 'All',
+  categories = [],
   onMediumChange,
   onAvailabilityChange,
+  onCategoryChange,
   totalCount,
 }: ArtworkFiltersProps) {
   return (
@@ -97,6 +103,36 @@ export function ArtworkFilters({
           </span>
         </div>
       </div>
+
+      {categories.length > 0 && onCategoryChange && (
+        <div
+          className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-[#171717]/10 pt-3"
+          role="group"
+          aria-label="Filter by collection"
+        >
+          <span className="font-mono text-[10px] tracking-[0.2em] text-[#A7A19A] uppercase">
+            Collections:
+          </span>
+          {['All', ...categories].map((category) => {
+            const active = selectedCategory === category;
+            return (
+              <button
+                key={category}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onCategoryChange(category)}
+                className={`font-mono text-[10px] tracking-[0.16em] uppercase transition-colors ${
+                  active
+                    ? 'border-b border-[#171717] font-medium text-[#171717]'
+                    : 'text-[#171717]/55 hover:text-[#171717]'
+                }`}
+              >
+                {category === 'All' ? 'All Collections' : category}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

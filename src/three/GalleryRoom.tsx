@@ -43,10 +43,18 @@ export function GalleryRoom({
   const visualOuterHInches = artHeightInches + 2 * effectiveMat + 2 * floaterGap + 2 * borderW;
 
   const widthPercentOfWall = Math.min(72, (visualOuterWInches / WALL_WIDTH_INCHES) * 100);
-  const frameBorderPercent =
-    visualOuterWInches > 0 ? (borderW / visualOuterWInches) * 100 : 0;
-  const matPercent =
-    visualOuterWInches > 0 ? ((effectiveMat + floaterGap) / visualOuterWInches) * 100 : 0;
+  const frameInsetX = visualOuterWInches > 0 ? (borderW / visualOuterWInches) * 100 : 0;
+  const frameInsetY = visualOuterHInches > 0 ? (borderW / visualOuterHInches) * 100 : 0;
+  const innerFrameWInches = Math.max(0.1, visualOuterWInches - 2 * borderW);
+  const innerFrameHInches = Math.max(0.1, visualOuterHInches - 2 * borderW);
+  const matInsetX =
+    frame && (effectiveMat > 0 || isFloater)
+      ? ((effectiveMat + floaterGap) / innerFrameWInches) * 100
+      : 0;
+  const matInsetY =
+    frame && (effectiveMat > 0 || isFloater)
+      ? ((effectiveMat + floaterGap) / innerFrameHInches) * 100
+      : 0;
 
   const matCfg = getMatboardColor(matboardColor);
   const sofaWidthPercent = (SOFA_WIDTH_INCHES / WALL_WIDTH_INCHES) * 100;
@@ -73,23 +81,37 @@ export function GalleryRoom({
             aspectRatio: `${visualOuterWInches} / ${visualOuterHInches}`,
             boxShadow: '0 16px 34px rgba(24, 24, 27, 0.22), 0 4px 10px rgba(24, 24, 27, 0.12)',
             backgroundColor: frame ? frame.primaryColorHex : '#FAF9F6',
-            padding: frame ? `${frameBorderPercent}%` : '0',
           }}
         >
           {/* Inner matboard or floater channel */}
           <div
-            className="h-full w-full"
+            className="absolute"
             style={{
+              left: `${frameInsetX}%`,
+              right: `${frameInsetX}%`,
+              top: `${frameInsetY}%`,
+              bottom: `${frameInsetY}%`,
               backgroundColor: isFloater
                 ? '#0D0D10'
                 : effectiveMat > 0
                   ? matCfg.hex
                   : 'transparent',
-              padding: frame && (effectiveMat > 0 || isFloater) ? `${matPercent}%` : '0',
             }}
           >
-            <div className="h-full w-full overflow-hidden bg-[#ECE7DD]">
-              <ArtworkImage artwork={artwork} priority className="h-full w-full" />
+            <div
+              className="absolute flex items-center justify-center overflow-hidden bg-[#ECE7DD]"
+              style={{
+                left: `${matInsetX}%`,
+                right: `${matInsetX}%`,
+                top: `${matInsetY}%`,
+                bottom: `${matInsetY}%`,
+              }}
+            >
+              <ArtworkImage
+                artwork={artwork}
+                priority
+                className="h-full w-full"
+              />
             </div>
           </div>
         </div>

@@ -4,6 +4,7 @@ import { storageRepository } from './storageService';
 export interface ArtworkFilterOptions {
   medium?: ArtworkMedium | 'All';
   status?: ArtworkStatus | 'All';
+  category?: string | 'All';
 }
 
 export const artworkService = {
@@ -18,8 +19,24 @@ export const artworkService = {
       if (filters.status && filters.status !== 'All' && item.status !== filters.status) {
         return false;
       }
+      if (
+        filters.category &&
+        filters.category !== 'All' &&
+        (item.category || '').trim() !== filters.category
+      ) {
+        return false;
+      }
       return true;
     });
+  },
+
+  getCategories(): string[] {
+    const categories = new Set<string>();
+    for (const item of storageRepository.getArtworks()) {
+      const cat = item.category?.trim();
+      if (cat) categories.add(cat);
+    }
+    return Array.from(categories);
   },
 
   getBySlug(slug: string): Artwork | null {
