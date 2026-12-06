@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom';
 import { ArrowUpRight } from 'lucide-react';
 import { useArtistSettings } from '../hooks/useArtistSettings';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
@@ -30,70 +29,54 @@ export function ContactPage() {
       </div>
 
       <div className="mt-14 divide-y divide-[#171717]/15 border-y border-[#171717]">
-        <div className="grid gap-3 py-7 sm:grid-cols-12 sm:items-baseline">
-          <span className="font-mono text-[10px] tracking-[0.22em] text-[#E34832] uppercase sm:col-span-4">
-            01 · WhatsApp Direct
-          </span>
-          <div className="text-base text-[#171717] sm:col-span-8">
-            {waDigits.length >= 8 ? (
+        {waDigits.length >= 8 && (
+          <div className="grid gap-3 py-7 sm:grid-cols-12 sm:items-baseline">
+            <span className="font-mono text-[10px] tracking-[0.22em] text-[#E34832] uppercase sm:col-span-4">
+              WhatsApp Direct
+            </span>
+            <div className="text-base text-[#171717] sm:col-span-8">
               <a
                 href={`https://wa.me/${waDigits}`}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 underline decoration-[#171717]/30 underline-offset-4 hover:decoration-[#E34832]"
               >
-                Chat with {settings.artistName} (+{waDigits})
+                Chat with {settings.displayArtistName} on WhatsApp ({settings.whatsappNumber})
                 <ArrowUpRight className="h-4 w-4 text-[#E34832]" />
               </a>
-            ) : (
-              <span className="text-sm text-[#171717]/70">
-                WhatsApp number not yet configured — set it in{' '}
-                <Link to="/admin" className="text-[#244FDC] underline underline-offset-4">
-                  Studio Admin
-                </Link>
-                .
-              </span>
-            )}
+            </div>
           </div>
-        </div>
+        )}
 
-        <div className="grid gap-3 py-7 sm:grid-cols-12 sm:items-baseline">
-          <span className="font-mono text-[10px] tracking-[0.22em] text-[#244FDC] uppercase sm:col-span-4">
-            02 · Studio Email
-          </span>
-          <div className="text-base text-[#171717] sm:col-span-8">
-            {settings.email ? (
+        {settings.email.trim() && (
+          <div className="grid gap-3 py-7 sm:grid-cols-12 sm:items-baseline">
+            <span className="font-mono text-[10px] tracking-[0.22em] text-[#244FDC] uppercase sm:col-span-4">
+              Studio Email
+            </span>
+            <div className="text-base text-[#171717] sm:col-span-8">
               <a
                 href={`mailto:${settings.email}`}
                 className="underline decoration-[#171717]/30 underline-offset-4 hover:decoration-[#244FDC]"
               >
                 {settings.email}
               </a>
-            ) : (
-              <span className="text-sm text-[#171717]/70">
-                Email not yet configured — set it in{' '}
-                <Link to="/admin" className="text-[#244FDC] underline underline-offset-4">
-                  Studio Admin
-                </Link>
-                .
-              </span>
-            )}
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="grid gap-3 py-7 sm:grid-cols-12 sm:items-baseline">
           <span className="font-mono text-[10px] tracking-[0.22em] text-[#171717]/70 uppercase sm:col-span-4">
-            03 · Studio Location
+            Studio Location
           </span>
           <div className="text-base text-[#171717] sm:col-span-8">{settings.location}</div>
         </div>
 
-        <div className="grid gap-3 py-7 sm:grid-cols-12 sm:items-baseline">
-          <span className="font-mono text-[10px] tracking-[0.22em] text-[#171717]/70 uppercase sm:col-span-4">
-            04 · Instagram Journal
-          </span>
-          <div className="text-base text-[#171717] sm:col-span-8">
-            {settings.instagramUrl ? (
+        {settings.instagramUrl.trim() && (
+          <div className="grid gap-3 py-7 sm:grid-cols-12 sm:items-baseline">
+            <span className="font-mono text-[10px] tracking-[0.22em] text-[#171717]/70 uppercase sm:col-span-4">
+              Instagram
+            </span>
+            <div className="text-base text-[#171717] sm:col-span-8">
               <a
                 href={settings.instagramUrl}
                 target="_blank"
@@ -103,17 +86,9 @@ export function ContactPage() {
                 Follow Works-in-Progress
                 <ArrowUpRight className="h-4 w-4 text-[#244FDC]" />
               </a>
-            ) : (
-              <span className="text-sm text-[#171717]/70">
-                Instagram URL not yet configured — set it in{' '}
-                <Link to="/admin" className="text-[#244FDC] underline underline-offset-4">
-                  Studio Admin
-                </Link>
-                .
-              </span>
-            )}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

@@ -1,5 +1,4 @@
-import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AlertCircle, CheckCircle2, MessageCircle, X } from 'lucide-react';
 import type { Artwork } from '../../types/artwork';
 import type { FrameMolding, PriceBreakdown } from '../../types/framing';
@@ -22,6 +21,45 @@ interface InquiryModalProps {
   whatsappNumber: string;
 }
 
+interface InquiryContactDraft {
+  customerName: string;
+  phone: string;
+  email: string;
+}
+
+const INQUIRY_DRAFT_KEY = 'sketchupsid_inquiry_draft_v1';
+
+function readInquiryDraft(): InquiryContactDraft {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) {
+      return { customerName: '', phone: '', email: '' };
+    }
+    const raw = window.sessionStorage.getItem(INQUIRY_DRAFT_KEY);
+    if (!raw) return { customerName: '', phone: '', email: '' };
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { customerName: '', phone: '', email: '' };
+    }
+    const p = parsed as Record<string, unknown>;
+    return {
+      customerName: typeof p.customerName === 'string' ? p.customerName : '',
+      phone: typeof p.phone === 'string' ? p.phone : '',
+      email: typeof p.email === 'string' ? p.email : '',
+    };
+  } catch {
+    return { customerName: '', phone: '', email: '' };
+  }
+}
+
+function writeInquiryDraft(draft: InquiryContactDraft): void {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return;
+    window.sessionStorage.setItem(INQUIRY_DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    // Ignore storage quota or restricted sessionStorage environments
+  }
+}
+
 export function InquiryModal({
   isOpen,
   onClose,
@@ -36,13 +74,37 @@ export function InquiryModal({
   breakdown,
   whatsappNumber,
 }: InquiryModalProps) {
-  const [customerName, setCustomerName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
+  const initialDraft = readInquiryDraft();
+  const [customerName, setCustomerName] = useState(initialDraft.customerName);
+  const [phone, setPhone] = useState(initialDraft.phone);
+  const [email, setEmail] = useState(initialDraft.email);
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
   const [savedLead, setSavedLead] = useState<CustomerLead | null>(null);
   const [waUrl, setWaUrl] = useState<string | null>(null);
+  const wasOpenRef = useRef(isOpen);
+
+  // Reset confirmation/WhatsApp state when switching artworks or reopening
+  useEffect(() => {
+    setSavedLead(null);
+    setWaUrl(null);
+    setError('');
+    setNotes('');
+  }, [artwork.id]);
+
+  useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      const latestDraft = readInquiryDraft();
+      setCustomerName(latestDraft.customerName);
+      setPhone(latestDraft.phone);
+      setEmail(latestDraft.email);
+      setSavedLead(null);
+      setWaUrl(null);
+      setError('');
+      setNotes('');
+    }
+    wasOpenRef.current = isOpen;
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -50,14 +112,26 @@ export function InquiryModal({
   const isFramed = selectedFrame !== null;
   const effectiveMat = selectedFrame && !selectedFrame.isFloater ? matboardWidth : 0;
 
+  const updateContactField = (field: keyof InquiryContactDraft, value: string) => {
+    const nextDraft: InquiryContactDraft = {
+      customerName: field === 'customerName' ? value : customerName,
+      phone: field === 'phone' ? value : phone,
+      email: field === 'email' ? value : email,
+    };
+    if (field === 'customerName') setCustomerName(value);
+    if (field === 'phone') setPhone(value);
+    if (field === 'email') setEmail(value);
+    writeInquiryDraft(nextDraft);
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!customerName.trim()) {
       setError('Please enter your name.');
       return;
     }
-    if (phone.replace(/[^\d+]/g, '').length < 7) {
-      setError('Please enter a valid phone or WhatsApp number.');
+    if (phone.replace(/[^\d]/g, '').length < 7) {
+      setError('Please enter a valid phone or WhatsApp number (at least 7 digits).');
       return;
     }
     setError('');
@@ -94,6 +168,7 @@ export function InquiryModal({
     setSavedLead(null);
     setWaUrl(null);
     setError('');
+    setNotes('');
     onClose();
   };
 
@@ -138,9 +213,16 @@ export function InquiryModal({
               {formatDimensions(artWidthInches, artHeightInches)}
             </span>
           </div>
-          {!isSold && (
+          {isSold ? (
             <div className="flex justify-between">
-              <span className="text-[#171717]/70">Original Artwork Price</span>
+              <span className="text-[#171717]/70">Artwork / Commission Quote</span>
+              <span className="font-mono text-[#171717]">Discussed with Artist</span>
+            </div>
+          ) : (
+            <div className="flex justify-between">
+              <span className="text-[#171717]/70">
+                {selectedPrintLabel ? 'Archival Print Price' : 'Original Artwork Price'}
+              </span>
               <span className="font-mono text-[#171717]">
                 {formatINR(breakdown.artworkBasePriceINR)}
               </span>
@@ -191,7 +273,7 @@ export function InquiryModal({
 
           <div className="flex justify-between border-t border-[#171717]/20 pt-2 text-sm">
             <span className="font-medium text-[#171717]">
-              {isSold ? 'Estimated Reference' : 'Total Price'}
+              {isSold ? 'Estimated Framing Reference' : 'Total Price'}
             </span>
             <span className="font-serif text-xl font-medium text-[#171717]">
               {formatINR(breakdown.totalPriceINR)}
@@ -225,18 +307,10 @@ export function InquiryModal({
               <div className="flex items-start gap-2.5 border-l-2 border-[#E9C943] bg-[#E8DFD0] p-4 text-xs leading-relaxed text-[#171717]">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#E34832]" />
                 <div>
-                  <p className="font-medium">Artist WhatsApp Number Not Configured</p>
+                  <p className="font-medium">Inquiry Recorded</p>
                   <p className="mt-1 text-[#171717]/80">
-                    Your inquiry has been saved locally in the Admin Leads log. To enable
-                    one-click WhatsApp dispatch, configure the studio WhatsApp number in{' '}
-                    <Link
-                      to="/admin"
-                      onClick={handleClose}
-                      className="font-medium text-[#244FDC] underline underline-offset-2"
-                    >
-                      Admin → Settings
-                    </Link>
-                    .
+                    Your inquiry reference ({savedLead.id}) has been saved. Please contact the
+                    studio directly via the Contact page if immediate assistance is needed.
                   </p>
                 </div>
               </div>
@@ -265,7 +339,7 @@ export function InquiryModal({
                 type="text"
                 required
                 value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
+                onChange={(e) => updateContactField('customerName', e.target.value)}
                 placeholder="e.g. Ananya Sharma"
                 className="mt-1.5 w-full border border-[#171717]/25 bg-white px-3.5 py-2.5 text-sm text-[#171717] focus:border-[#171717] focus:outline-none"
               />
@@ -279,7 +353,7 @@ export function InquiryModal({
                 type="tel"
                 required
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={(e) => updateContactField('phone', e.target.value)}
                 placeholder="e.g. +91 98XXXXXXXX"
                 className="mt-1.5 w-full border border-[#171717]/25 bg-white px-3.5 py-2.5 text-sm text-[#171717] focus:border-[#171717] focus:outline-none"
               />
@@ -292,7 +366,7 @@ export function InquiryModal({
               <input
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => updateContactField('email', e.target.value)}
                 placeholder="collector@domain.com"
                 className="mt-1.5 w-full border border-[#171717]/25 bg-white px-3.5 py-2.5 text-sm text-[#171717] focus:border-[#171717] focus:outline-none"
               />

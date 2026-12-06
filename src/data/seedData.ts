@@ -23,7 +23,7 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/shivaji-maharaj.jpg',
     description:
       'Original hand-painted portrait of Chhatrapati Shivaji Maharaj framed within a royal cobalt-blue scrollwork border and gold-trimmed spandrels on stretched canvas.',
-    provenance: 'Original studio work by SKETCH_UP_SID. Dimensions and price editable in Studio Admin.',
+    provenance: 'Original studio work by Siddhesh Gaonkar (SKETCH_UP_SID).',
   },
   {
     id: 'art-sketchupsid-vitthal',
@@ -94,7 +94,7 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/image12.jpeg',
     description:
       'High-contrast charcoal and white-highlight study on archival paper capturing dramatic expression, rain texture, and tonal depth.',
-    provenance: 'Original hand-drawn studio work by SKETCH_UP_SID (@art_is_siddhesh).',
+    provenance: 'Original hand-drawn studio work by Siddhesh Gaonkar (SKETCH_UP_SID).',
   },
   {
     id: 'art-sketchupsid-shivaji-ink',
@@ -116,7 +116,7 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/image6.jpeg',
     description:
       'Fine-liner ink crosshatching paired with vibrant saffron colored-pencil drapery and ornamental beadwork.',
-    provenance: 'Original hand-drawn studio work by SKETCH_UP_SID (@art_is_siddhesh).',
+    provenance: 'Original hand-drawn studio work by Siddhesh Gaonkar (SKETCH_UP_SID).',
   },
   {
     id: 'art-sketchupsid-ganesha',
@@ -138,7 +138,7 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/image5.jpeg',
     description:
       'Layered colored-pencil portrait featuring a pleated royal-blue pagdi, delicate pearl strings, and intricate crimson-and-white border detailing.',
-    provenance: 'Original hand-drawn studio work by SKETCH_UP_SID (@art_is_siddhesh).',
+    provenance: 'Original hand-drawn studio work by Siddhesh Gaonkar (SKETCH_UP_SID).',
   },
   {
     id: 'art-sketchupsid-hanuman',
@@ -160,7 +160,7 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/image7.jpeg',
     description:
       'Dynamic full-figure study rendered in warm terracotta, saffron, and golden ochre colored pencils on drawing paper.',
-    provenance: 'Original hand-drawn studio work by SKETCH_UP_SID (@art_is_siddhesh).',
+    provenance: 'Original hand-drawn studio work by Siddhesh Gaonkar (SKETCH_UP_SID).',
   },
   {
     id: 'art-sketchupsid-dattatreya',
@@ -248,7 +248,7 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/image9.jpeg',
     description:
       'Crisp contemporary graphite portrait exploring fine hair rendering, subtle skin shading, and metallic chain detail.',
-    provenance: 'Original studio drawing by SKETCH_UP_SID (@art_is_siddhesh).',
+    provenance: 'Original studio drawing by Siddhesh Gaonkar (SKETCH_UP_SID).',
   },
   {
     id: 'art-sketchupsid-portrait-10',
@@ -270,7 +270,7 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/image10.jpeg',
     description:
       'Warm colored-pencil portrait study featuring natural skin-tone blending, expressive eyes, and soft coral drapery.',
-    provenance: 'Original studio drawing by SKETCH_UP_SID (@art_is_siddhesh).',
+    provenance: 'Original studio drawing by Siddhesh Gaonkar (SKETCH_UP_SID).',
   },
   {
     id: 'art-sketchupsid-portrait-14',
@@ -292,7 +292,7 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/image14.jpeg',
     description:
       'Square-format hyper-detailed graphite study capturing glossy eyewear reflections and crisp beard shading.',
-    provenance: 'Original studio drawing by SKETCH_UP_SID (@art_is_siddhesh).',
+    provenance: 'Original studio drawing by Siddhesh Gaonkar (SKETCH_UP_SID).',
   },
 ];
 
@@ -406,20 +406,21 @@ export const SEED_FRAMES: FrameMolding[] = [
 
 export const DEFAULT_ARTIST_SETTINGS: ArtistSettings = {
   artistName: 'SKETCH_UP_SID',
-  studioTitle: 'Original Fine Art & Studio Archive',
+  displayArtistName: 'Siddhesh Gaonkar',
+  studioTitle: 'Siddhesh Gaonkar · Virar, Maharashtra, India',
   tagline: 'Art that tells a story. Frames that complete it.',
   heroHeadline: 'Art that tells a story. Frames that complete it.',
   artistBiography:
-    'Artist biography placeholder — configure the artist’s real biography, background, and studio story in the Admin Dashboard (/admin → Settings).',
+    'Siddhesh Gaonkar is an artist who follows his passion for creativity. Art is more than a hobby to him; it is something he genuinely loves and enjoys doing.',
   artistPhilosophy:
-    'Studio philosophy placeholder — articulate your creative approach, materials, and visual language in Admin Settings.',
+    'Through SKETCH_UP_SID, Siddhesh Gaonkar shares his artistic creations with people who appreciate art. His passion for creating and his love for his work are at the heart of his artistic journey.',
   paintingTechniques:
-    'Technique notes placeholder — describe oil glazing, pigment preparation, brushwork, or archival paper editions in Admin Settings.',
+    'Original hand-crafted works and portrait studies created in the Virar studio.',
   exhibitionInfo:
-    'Exhibition history placeholder — list solo shows, curated group exhibitions, and gallery notes in Admin Settings.',
+    'Virar, Maharashtra, India · Sharing original artwork and creative studies through SKETCH_UP_SID.',
   artistPortraitUrl: '',
-  whatsappNumber: '',
+  whatsappNumber: '+91 87932 42979',
   email: '',
   instagramUrl: '',
-  location: 'Configure studio location in Admin Settings',
+  location: 'Virar, Maharashtra, India',
 };

@@ -1,8 +1,10 @@
 import { Link } from 'react-router-dom';
 import { useArtistSettings } from '../../hooks/useArtistSettings';
+import { normalizeWhatsAppDigits } from '../../services/leadService';
 
 export function Footer() {
   const { settings } = useArtistSettings();
+  const waDigits = normalizeWhatsAppDigits(settings.whatsappNumber);
 
   return (
     <footer className="border-t border-[#171717] bg-[#F4EBDD] text-[#171717]">
@@ -30,15 +32,23 @@ export function Footer() {
                   to="/#collection"
                   className="text-[#171717] transition-colors hover:text-[#E34832]"
                 >
-                  Selected Works
+                  Gallery
                 </Link>
               </li>
               <li>
                 <Link
-                  to="/#about-artist"
+                  to="/about"
                   className="text-[#171717] transition-colors hover:text-[#244FDC]"
                 >
-                  Artist Journal
+                  About
+                </Link>
+              </li>
+              <li>
+                <Link
+                  to="/journal"
+                  className="text-[#171717] transition-colors hover:text-[#E34832]"
+                >
+                  Journal
                 </Link>
               </li>
               <li>
@@ -57,14 +67,6 @@ export function Footer() {
                   Contact
                 </Link>
               </li>
-              <li className="pt-1">
-                <Link
-                  to="/admin"
-                  className="font-mono text-xs text-[#A7A19A] transition-colors hover:text-[#171717]"
-                >
-                  Studio Archive Admin →
-                </Link>
-              </li>
             </ul>
           </div>
 
@@ -73,23 +75,32 @@ export function Footer() {
               Studio Correspondence
             </p>
             <div className="space-y-2 text-sm text-[#171717]/75">
+              <p className="font-medium text-[#171717]">{settings.displayArtistName}</p>
               <p>{settings.location}</p>
-              <p>
-                {settings.email ? (
+              {waDigits.length >= 8 && (
+                <p>
+                  <a
+                    href={`https://wa.me/${waDigits}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[#171717] underline decoration-[#171717]/30 underline-offset-4 hover:decoration-[#E34832]"
+                  >
+                    WhatsApp: {settings.whatsappNumber}
+                  </a>
+                </p>
+              )}
+              {settings.email.trim() && (
+                <p>
                   <a
                     href={`mailto:${settings.email}`}
                     className="text-[#171717] underline decoration-[#171717]/30 underline-offset-4 hover:decoration-[#E34832]"
                   >
                     {settings.email}
                   </a>
-                ) : (
-                  <span className="font-mono text-xs text-[#A7A19A]">
-                    Email configurable in Studio Admin
-                  </span>
-                )}
-              </p>
-              <p>
-                {settings.instagramUrl ? (
+                </p>
+              )}
+              {settings.instagramUrl.trim() && (
+                <p>
                   <a
                     href={settings.instagramUrl}
                     target="_blank"
@@ -98,22 +109,17 @@ export function Footer() {
                   >
                     Instagram Studio Feed
                   </a>
-                ) : (
-                  <span className="font-mono text-xs text-[#A7A19A]">
-                    Instagram configurable in Studio Admin
-                  </span>
-                )}
-              </p>
+                </p>
+              )}
             </div>
           </div>
         </div>
 
         <div className="mt-14 flex flex-col items-start justify-between gap-3 border-t border-[#171717]/15 pt-6 font-mono text-[11px] text-[#A7A19A] sm:flex-row sm:items-center">
           <p>
-            © {new Date().getFullYear()} {settings.artistName.toUpperCase()} · Original Paintings
-            &amp; Editions.
+            © {new Date().getFullYear()} {settings.artistName.toUpperCase()} · {settings.displayArtistName}
           </p>
-          <p>Local Demo Persistence (localStorage)</p>
+          <p>{settings.location}</p>
         </div>
       </div>
     </footer>

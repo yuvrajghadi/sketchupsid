@@ -65,6 +65,7 @@ export function ArtworkDetailPage() {
     setSelectedFrameId(null);
     setMatboardWidth(0);
     setGlazingId('none');
+    setInquiryOpen(false);
 
     if (artwork.status === 'print_edition' && artwork.printSizes && artwork.printSizes.length > 0) {
       setSelectedPrintSizeId(artwork.printSizes[1]?.id ?? artwork.printSizes[0].id);
@@ -85,6 +86,8 @@ export function ArtworkDetailPage() {
   const activeArtWidth = selectedPrintOption?.widthInches ?? artwork?.widthInches ?? 24;
   const activeArtHeight = selectedPrintOption?.heightInches ?? artwork?.heightInches ?? 24;
   const activeBasePrice = selectedPrintOption?.priceINR ?? artwork?.basePriceINR ?? 0;
+  const isSoldArtwork = artwork?.status === 'sold';
+  const quotableBasePrice = isSoldArtwork ? 0 : activeBasePrice;
 
   const selectedFrame = useMemo(
     () => frames.find((f) => f.id === selectedFrameId) ?? null,
@@ -94,34 +97,38 @@ export function ArtworkDetailPage() {
   const breakdown = useMemo(
     () =>
       calculateFramingQuotation({
-        artworkBasePriceINR: activeBasePrice,
+        artworkBasePriceINR: quotableBasePrice,
         artWidthInches: activeArtWidth,
         artHeightInches: activeArtHeight,
         frame: selectedFrame,
         matboardWidthInches: matboardWidth,
         glazingId,
       }),
-    [activeBasePrice, activeArtWidth, activeArtHeight, selectedFrame, matboardWidth, glazingId]
+    [quotableBasePrice, activeArtWidth, activeArtHeight, selectedFrame, matboardWidth, glazingId]
   );
 
   const jsonLd = useMemo(() => {
     if (!artwork) return null;
-    return {
+    const creatorName = settings.displayArtistName || settings.artistName;
+    const baseSchema: Record<string, unknown> = {
       '@context': 'https://schema.org',
       '@type': 'VisualArtwork',
       name: artwork.title,
       artMedium: artwork.medium,
       artform: artwork.status === 'print_edition' ? 'Archival Fine Art Print' : 'Original Painting',
       dateCreated: String(artwork.year),
-      width: `${activeArtWidth} in`,
-      height: `${activeArtHeight} in`,
       description: artwork.description,
       image: artwork.imageUrl,
       creator: {
         '@type': 'Person',
-        name: settings.artistName,
+        name: creatorName,
       },
-      offers: {
+    };
+
+    if (!artwork.isProvisional) {
+      baseSchema.width = `${activeArtWidth} in`;
+      baseSchema.height = `${activeArtHeight} in`;
+      baseSchema.offers = {
         '@type': 'Offer',
         priceCurrency: 'INR',
         price: activeBasePrice,
@@ -129,9 +136,18 @@ export function ArtworkDetailPage() {
           artwork.status === 'sold'
             ? 'https://schema.org/SoldOut'
             : 'https://schema.org/InStock',
-      },
-    };
-  }, [artwork, activeArtWidth, activeArtHeight, activeBasePrice, settings.artistName]);
+      };
+    }
+
+    return baseSchema;
+  }, [
+    artwork,
+    activeArtWidth,
+    activeArtHeight,
+    activeBasePrice,
+    settings.displayArtistName,
+    settings.artistName,
+  ]);
 
   useDocumentMeta({
     title: artwork
@@ -297,13 +313,26 @@ export function ArtworkDetailPage() {
               <p className="font-mono text-[10px] tracking-[0.2em] text-[#A7A19A] uppercase">
                 {isSold
                   ? 'Availability'
-                  : artwork.status === 'print_edition'
-                    ? 'Archival Edition Price'
-                    : 'Original Artwork Price (Unframed)'}
+                  : artwork.isProvisional
+                    ? artwork.status === 'print_edition'
+                      ? 'Estimated Archival Edition Price'
+                      : 'Estimated Studio Price (Unframed)'
+                    : artwork.status === 'print_edition'
+                      ? 'Archival Edition Price'
+                      : 'Original Artwork Price (Unframed)'}
               </p>
               <p className="font-serif mt-1 text-4xl font-normal text-[#171717]">
-                {isSold ? 'Private Collection' : formatINR(activeBasePrice)}
+                {isSold
+                  ? 'Private Collection'
+                  : artwork.isProvisional
+                    ? `Est. ${formatINR(activeBasePrice)}`
+                    : formatINR(activeBasePrice)}
               </p>
+              {artwork.isProvisional && (
+                <p className="mt-1.5 font-mono text-[10px] tracking-[0.12em] text-[#77716A] uppercase">
+                  Estimated price &amp; dimensions — details confirmed on inquiry
+                </p>
+              )}
             </div>
 
             {/* Print Size Selector OR Locked Original Dimensions */}
@@ -395,9 +424,15 @@ export function ArtworkDetailPage() {
                   </button>
                 </div>
                 <div className="flex justify-between text-[#171717]/70">
-                  <span>Original Artwork</span>
+                  <span>
+                    {isSold
+                      ? 'Artwork / Commission Quote'
+                      : selectedPrintOption
+                        ? 'Archival Print'
+                        : 'Original Artwork'}
+                  </span>
                   <span className="font-mono text-[#171717]">
-                    {formatINR(breakdown.artworkBasePriceINR)}
+                    {isSold ? 'Discussed with Artist' : formatINR(breakdown.artworkBasePriceINR)}
                   </span>
                 </div>
                 <div className="flex justify-between text-[#171717]/70">
@@ -409,7 +444,7 @@ export function ArtworkDetailPage() {
                   </span>
                 </div>
                 <div className="flex justify-between border-t border-[#171717]/15 pt-2 font-medium text-[#171717]">
-                  <span>Total Estimated Price</span>
+                  <span>{isSold ? 'Estimated Framing Reference' : 'Total Estimated Price'}</span>
                   <span className="font-mono">{formatINR(breakdown.totalPriceINR)}</span>
                 </div>
               </div>
@@ -647,8 +682,12 @@ export function ArtworkDetailPage() {
             <div>
               <p className="font-mono text-[10px] tracking-[0.16em] text-[#171717]/70 uppercase">
                 {selectedFrame
-                  ? `Total · ${formatDimensions(breakdown.outerWidthInches, breakdown.outerHeightInches)}`
-                  : 'Unframed Artwork'}
+                  ? isSold
+                    ? `Framing · ${formatDimensions(breakdown.outerWidthInches, breakdown.outerHeightInches)}`
+                    : `Total · ${formatDimensions(breakdown.outerWidthInches, breakdown.outerHeightInches)}`
+                  : isSold
+                    ? 'Private Collection'
+                    : 'Unframed Artwork'}
               </p>
               <p className="font-serif text-2xl font-normal text-[#171717]">
                 {isSold && !selectedFrame ? 'Private Collection' : formatINR(breakdown.totalPriceINR)}
@@ -667,6 +706,7 @@ export function ArtworkDetailPage() {
       )}
 
       <InquiryModal
+        key={artwork.id}
         isOpen={inquiryOpen}
         onClose={() => setInquiryOpen(false)}
         artwork={artwork}

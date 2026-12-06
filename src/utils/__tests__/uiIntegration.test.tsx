@@ -16,6 +16,7 @@ describe('Artwork-First Portfolio & Optional Framing Studio Integration Tests', 
   beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     localStorage.clear();
+    sessionStorage.clear();
     window.history.pushState({}, '', '/');
 
     vi.stubGlobal('ResizeObserver', MockResizeObserver);
@@ -72,8 +73,15 @@ describe('Artwork-First Portfolio & Optional Framing Studio Integration Tests', 
     const navText = container.querySelector('header nav')?.textContent ?? '';
     expect(navText).toContain('Gallery');
     expect(navText).toContain('About');
+    expect(navText).toContain('Journal');
     expect(navText).toContain('Commissions');
     expect(navText).toContain('Contact');
+
+    // Public pages do not expose internal Admin setup messages
+    expect(container.textContent).not.toContain('Add Portrait in Admin');
+    expect(container.textContent).not.toContain('configurable in Studio Admin');
+    expect(container.textContent).not.toContain('Local Demo Persistence');
+    expect(container.textContent).not.toContain('Recent Notes');
 
     // Homepage shows user artwork + exhibition plates without "Preview Frame" or "Open Framing Studio"
     expect(container.textContent).toContain('Chhatrapati Shivaji Maharaj');
@@ -327,5 +335,367 @@ describe('Artwork-First Portfolio & Optional Framing Studio Integration Tests', 
     expect(whatsappLink).not.toBeNull();
     expect(whatsappLink.href).toContain('https://wa.me/919876543210?text=');
     expect(whatsappLink.href).toContain(encodeURIComponent('Nordic Natural Oak'));
+  });
+
+  it('renders /about with SG monogram, Virar location, WhatsApp, and hides unset contact rows on /contact', async () => {
+    window.history.pushState({}, '', '/about');
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    expect(container.textContent).toContain('Siddhesh Gaonkar');
+    expect(container.textContent).toContain('SG');
+    expect(container.textContent).toContain('Virar, Maharashtra, India');
+    expect(container.textContent).toContain('+91 87932 42979');
+    expect(container.textContent).not.toContain('Studio Admin');
+
+    await act(async () => {
+      root.unmount();
+    });
+    window.history.pushState({}, '', '/contact');
+    root = createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    expect(container.textContent).toContain('Virar, Maharashtra, India');
+    expect(container.textContent).toContain('+91 87932 42979');
+    expect(container.textContent).not.toContain('Email not yet configured');
+    expect(container.textContent).not.toContain('Instagram URL not yet configured');
+  });
+
+  it('supports Admin Journal CRUD, enforces draft vs published visibility, and renders /journal/:slug', async () => {
+    // Public /journal starts cleanly empty
+    window.history.pushState({}, '', '/journal');
+    await act(async () => {
+      root.render(<App />);
+    });
+    expect(container.textContent).toContain('No journal entries have been published yet.');
+
+    // Create a draft entry in Admin -> Journal
+    await act(async () => {
+      root.unmount();
+    });
+    window.history.pushState({}, '', '/admin');
+    root = createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const journalTab = Array.from(container.querySelectorAll('nav button')).find(
+      (b) => b.textContent?.trim() === 'Journal'
+    ) as HTMLButtonElement;
+    await act(async () => {
+      journalTab.click();
+    });
+    expect(container.textContent).toContain('No Studio Journal Entries Yet');
+
+    const newEntryBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('New Journal Entry')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      newEntryBtn.click();
+    });
+
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    const textAreaSetter = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value'
+    )!.set!;
+    const titleInput = container.querySelector(
+      'input[placeholder="Studio update or work-in-progress reflection"]'
+    ) as HTMLInputElement;
+    const excerptInput = container.querySelectorAll('textarea')[0] as HTMLTextAreaElement;
+    const contentInput = container.querySelectorAll('textarea')[1] as HTMLTextAreaElement;
+
+    await act(async () => {
+      setter.call(titleInput, 'First Graphite Study Note');
+      titleInput.dispatchEvent(new Event('input', { bubbles: true }));
+      textAreaSetter.call(excerptInput, 'Notes from a quiet afternoon sketch.');
+      excerptInput.dispatchEvent(new Event('input', { bubbles: true }));
+      textAreaSetter.call(contentInput, 'First paragraph of genuine studio notes.');
+      contentInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const saveDraftBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Save as Draft')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      saveDraftBtn.click();
+    });
+    expect(container.textContent).toContain('First Graphite Study Note');
+    expect(container.textContent).toContain('0 published · 1 drafts');
+
+    // Draft MUST NOT appear on /journal or /journal/first-graphite-study-note or /
+    await act(async () => {
+      root.unmount();
+    });
+    window.history.pushState({}, '', '/journal/first-graphite-study-note');
+    root = createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+    expect(container.textContent).toContain('Journal Entry Not Found');
+
+    // Publish it via Admin -> Journal
+    await act(async () => {
+      root.unmount();
+    });
+    window.history.pushState({}, '', '/admin');
+    root = createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+    const journalTab2 = Array.from(container.querySelectorAll('nav button')).find(
+      (b) => b.textContent?.trim() === 'Journal'
+    ) as HTMLButtonElement;
+    await act(async () => {
+      journalTab2.click();
+    });
+    const publishBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Publish'
+    ) as HTMLButtonElement;
+    await act(async () => {
+      publishBtn.click();
+    });
+    expect(container.textContent).toContain('1 published · 0 drafts');
+
+    // Now visible on /, /journal, and /journal/first-graphite-study-note
+    await act(async () => {
+      root.unmount();
+    });
+    window.history.pushState({}, '', '/');
+    root = createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+    expect(container.textContent).toContain('Recent Notes');
+    expect(container.textContent).toContain('First Graphite Study Note');
+
+    await act(async () => {
+      root.unmount();
+    });
+    window.history.pushState({}, '', '/journal/first-graphite-study-note');
+    root = createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+    expect(container.textContent).toContain('First Graphite Study Note');
+    expect(container.textContent).toContain('First paragraph of genuine studio notes.');
+  });
+
+  it('excludes historical artwork price from sold artwork framing quotation and aligns line items + WhatsApp', async () => {
+    window.history.pushState({}, '', '/artwork/ms-dhoni-graphite-portrait?customize=frame');
+
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    // MS Dhoni has basePriceINR: 12000 (12"x15"), status: 'sold', stretchedCanvas: false
+    const oakBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Nordic Natural Oak')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      oakBtn.click();
+    });
+
+    // 12"x15" + 1.5" mat (enabled on paper) + 1.5" Oak = 18"x21" -> perim = 78" = 7 ft -> 7*360 = ₹2,520
+    // Mat = ((15*18) - (12*15))/144 * 120 = 90/144 * 120 = ₹75 -> Total = ₹2,595 (NOT 12,000 + 2,595!)
+    expect(container.textContent).toContain('Discussed with Artist');
+    expect(container.textContent).toContain('Estimated Framing Reference');
+    expect(container.textContent).toContain('₹2,595');
+    expect(container.textContent).not.toContain('₹14,595');
+    expect(container.textContent).not.toContain('₹12,000');
+
+    // Open Inquiry Modal and verify line items & saved total exclude ₹12,000
+    const inquireBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Inquire About Similar Commission or Print')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      inquireBtn.click();
+    });
+
+    const dialog = container.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Discussed with Artist');
+    expect(dialog.textContent).toContain('₹2,520');
+    expect(dialog.textContent).toContain('₹75');
+    expect(dialog.textContent).toContain('₹2,595');
+    expect(dialog.textContent).not.toContain('₹14,595');
+
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    const nameInput = dialog.querySelector('input[type="text"]') as HTMLInputElement;
+    const phoneInput = dialog.querySelector('input[type="tel"]') as HTMLInputElement;
+    await act(async () => {
+      setter.call(nameInput, 'Siddharth Verma');
+      nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(phoneInput, '+91 98201 33445');
+      phoneInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    const whatsappLink = dialog.querySelector('a[href^="https://wa.me/"]') as HTMLAnchorElement;
+    const decodedMsg = decodeURIComponent(whatsappLink.href.split('text=')[1]);
+    expect(decodedMsg).toContain('Discussed with Artist');
+    expect(decodedMsg).toContain('₹2,595');
+    expect(decodedMsg).not.toContain('₹12,000');
+    expect(decodedMsg).not.toContain('₹14,595');
+  });
+
+  it('omits Offer prices for provisional artworks, preserves confirmed Offer schema, and attributes Siddhesh Gaonkar', async () => {
+    window.history.pushState({}, '', '/artwork/chhatrapati-shivaji-maharaj');
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    expect(container.textContent).toContain('Estimated Studio Price (Unframed)');
+    expect(container.textContent).toContain('details confirmed on inquiry');
+
+    const provisionalScript = document.getElementById('gallery-structured-data');
+    expect(provisionalScript).not.toBeNull();
+    const provisionalJson = JSON.parse(provisionalScript!.textContent || '{}');
+    expect(provisionalJson['@type']).toBe('VisualArtwork');
+    expect(provisionalJson.creator?.name).toBe('Siddhesh Gaonkar');
+    expect(provisionalJson.offers).toBeUndefined();
+
+    // Mark artwork confirmed (isProvisional: false) and reload on a different slug then navigate
+    const { updateArtwork } = await import('../../services/storageService');
+    updateArtwork('art-sketchupsid-vitthal', { isProvisional: false });
+
+    await act(async () => {
+      root.unmount();
+    });
+    window.history.pushState({}, '', '/artwork/shri-vitthal-pandharpur-study');
+    root = createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const confirmedScript = document.getElementById('gallery-structured-data');
+    const confirmedJson = JSON.parse(confirmedScript!.textContent || '{}');
+    expect(confirmedJson['@type']).toBe('VisualArtwork');
+    expect(confirmedJson.creator?.name).toBe('Siddhesh Gaonkar');
+    expect(confirmedJson.offers?.priceCurrency).toBe('INR');
+    expect(confirmedJson.offers?.price).toBe(18000);
+  });
+
+  it('resets InquiryModal confirmation on artwork switch while retaining contact draft in sessionStorage, and validates commission phones', async () => {
+    window.history.pushState({}, '', '/artwork/chhatrapati-shivaji-maharaj');
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    // Open inquiry modal, type draft contact details (plus note), close without submitting, then reopen
+    let inquireBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Inquire About Artwork')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      inquireBtn.click();
+    });
+
+    let dialog = container.querySelector('[role="dialog"]')!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    const textAreaSetter = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value'
+    )!.set!;
+
+    await act(async () => {
+      const nameInput = dialog.querySelector('input[type="text"]') as HTMLInputElement;
+      const phoneInput = dialog.querySelector('input[type="tel"]') as HTMLInputElement;
+      const emailInput = dialog.querySelector('input[type="email"]') as HTMLInputElement;
+      const notesInput = dialog.querySelector('textarea') as HTMLTextAreaElement;
+
+      setter.call(nameInput, 'Priya Nair');
+      nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(phoneInput, '+91 98222 11223');
+      phoneInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(emailInput, 'priya@example.com');
+      emailInput.dispatchEvent(new Event('input', { bubbles: true }));
+      textAreaSetter.call(notesInput, 'Private delivery note');
+      notesInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    // Close modal -> reopen: name/phone/email restored from sessionStorage, notes NOT persisted
+    const closeBtn = dialog.querySelector('button[aria-label="Close inquiry modal"]') as HTMLButtonElement;
+    await act(async () => {
+      closeBtn.click();
+    });
+    expect(sessionStorage.getItem('sketchupsid_inquiry_draft_v1')).not.toContain('Private delivery note');
+
+    await act(async () => {
+      inquireBtn.click();
+    });
+    dialog = container.querySelector('[role="dialog"]')!;
+    expect((dialog.querySelector('input[type="text"]') as HTMLInputElement).value).toBe('Priya Nair');
+    expect((dialog.querySelector('input[type="tel"]') as HTMLInputElement).value).toBe('+91 98222 11223');
+    expect((dialog.querySelector('input[type="email"]') as HTMLInputElement).value).toBe('priya@example.com');
+    expect((dialog.querySelector('textarea') as HTMLTextAreaElement).value).toBe('');
+
+    // Submit on Shivaji -> switches confirmation screen; navigating to Vitthal resets submitted state
+    await act(async () => {
+      dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(dialog.textContent).toContain('Inquiry & Quotation Saved');
+
+    await act(async () => {
+      root.unmount();
+    });
+    window.history.pushState({}, '', '/artwork/shri-vitthal-pandharpur-study');
+    root = createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+
+    inquireBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Inquire About Artwork')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      inquireBtn.click();
+    });
+    dialog = container.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).not.toContain('Inquiry & Quotation Saved');
+    expect((dialog.querySelector('input[type="text"]') as HTMLInputElement).value).toBe('Priya Nair');
+
+    // Commission phone validation rejects < 7 digits and formats WhatsApp without ₹0
+    await act(async () => {
+      root.unmount();
+    });
+    window.history.pushState({}, '', '/commission');
+    root = createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const commForm = container.querySelector('form')!;
+    await act(async () => {
+      const cName = commForm.querySelector('input[type="text"]') as HTMLInputElement;
+      const cPhone = commForm.querySelector('input[type="tel"]') as HTMLInputElement;
+      setter.call(cName, 'Aniket Joshi');
+      cName.dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(cPhone, '12345');
+      cPhone.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      commForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(container.textContent).toContain('at least 7 digits');
+    expect(container.textContent).not.toContain('Commission Brief Recorded');
+
+    await act(async () => {
+      const cPhone = commForm.querySelector('input[type="tel"]') as HTMLInputElement;
+      setter.call(cPhone, '+91 98200 77889');
+      cPhone.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      commForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(container.textContent).toContain('Commission Brief Recorded');
+    const commWaLink = container.querySelector('a[href^="https://wa.me/"]') as HTMLAnchorElement;
+    const decodedCommMsg = decodeURIComponent(commWaLink.href.split('text=')[1]);
+    expect(decodedCommMsg).not.toContain('₹0');
+    expect(decodedCommMsg).toContain('Custom quote based on size and medium');
   });
 });

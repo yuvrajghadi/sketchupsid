@@ -27,8 +27,13 @@ export function CommissionPage() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!customerName.trim() || !phone.trim()) {
-      setError('Please enter your name and phone number.');
+    if (!customerName.trim()) {
+      setError('Please enter your name.');
+      return;
+    }
+    const phoneDigits = phone.replace(/[^\d]/g, '');
+    if (phoneDigits.length < 7) {
+      setError('Please enter a valid phone or WhatsApp number (at least 7 digits).');
       return;
     }
     setError('');
@@ -127,8 +132,7 @@ export function CommissionPage() {
               )}
               {whatsappMissing && (
                 <div className="border-l-2 border-[#E9C943] bg-[#E8DFD0] p-4 text-xs text-[#171717]">
-                  Studio WhatsApp number is not yet configured in Admin Settings. Your inquiry has
-                  still been saved in the Studio Archive Admin leads log.
+                  Your commission brief has been recorded (Reference ID: {submittedId}).
                 </div>
               )}
               <button

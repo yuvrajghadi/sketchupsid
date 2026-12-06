@@ -4,14 +4,16 @@ import { useArtistSettings } from '../hooks/useArtistSettings';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { ArtworkManager } from '../components/admin/ArtworkManager';
 import { FrameManager } from '../components/admin/FrameManager';
+import { JournalManager } from '../components/admin/JournalManager';
 import { LeadsManager } from '../components/admin/LeadsManager';
 import { SettingsManager } from '../components/admin/SettingsManager';
 
-type AdminTab = 'artworks' | 'frames' | 'leads' | 'settings';
+type AdminTab = 'artworks' | 'frames' | 'journal' | 'leads' | 'settings';
 
 const TABS: { id: AdminTab; label: string }[] = [
   { id: 'artworks', label: 'Artworks' },
   { id: 'frames', label: 'Frame Mouldings' },
+  { id: 'journal', label: 'Journal' },
   { id: 'leads', label: 'Customer Leads' },
   { id: 'settings', label: 'Studio Settings' },
 ];
@@ -72,6 +74,7 @@ export function AdminPage() {
       <div className="mt-8">
         {activeTab === 'artworks' && <ArtworkManager />}
         {activeTab === 'frames' && <FrameManager />}
+        {activeTab === 'journal' && <JournalManager />}
         {activeTab === 'leads' && <LeadsManager />}
         {activeTab === 'settings' && <SettingsManager />}
       </div>

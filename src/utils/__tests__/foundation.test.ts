@@ -16,6 +16,7 @@ import {
   updateArtistSettings,
 } from '../../services/storageService';
 import { artworkService } from '../../services/artworkService';
+import { journalService } from '../../services/journalService';
 import { calculateFramingQuotation } from '../pricing';
 import { formatINR } from '../formatCurrency';
 import { buildWhatsAppUrl } from '../../services/leadService';
@@ -169,8 +170,11 @@ describe('Phase 1: Storage Repository & Persistence', () => {
     const json = exportLeads('json');
     expect(JSON.parse(json)).toHaveLength(1);
 
-    // Without configured WhatsApp number, buildWhatsAppUrl returns null
-    expect(buildWhatsAppUrl(getArtistSettings().whatsappNumber, lead)).toBeNull();
+    // Empty WhatsApp number returns null; default studio WhatsApp (+91 87932 42979) builds a valid URL
+    expect(buildWhatsAppUrl('', lead)).toBeNull();
+    expect(buildWhatsAppUrl(getArtistSettings().whatsappNumber, lead)).toContain(
+      'https://wa.me/918793242979?text='
+    );
 
     const updatedSettings = updateArtistSettings({ whatsappNumber: '+91 98765 43210' });
     const url = buildWhatsAppUrl(updatedSettings.whatsappNumber, lead);
@@ -200,5 +204,70 @@ describe('Phase 1: Storage Repository & Persistence', () => {
     expect(updated?.isProvisional).toBe(false);
     expect(updated?.slug).toBe('shivaji-maharaj-verified');
     expect(getArtworkBySlug('shivaji-maharaj-verified')?.category).toBe('Royal Commissions');
+  });
+
+  it('manages studio journal CRUD, unique slugs, draft/published filtering, and corrupted storage recovery', () => {
+    // Initially empty with zero fabricated articles
+    expect(journalService.list()).toEqual([]);
+    expect(journalService.listPublished()).toEqual([]);
+
+    const draft = journalService.create({
+      title: 'Studio Process Note',
+      excerpt: 'Working on charcoal contrast.',
+      content: 'Paragraph one.\n\nParagraph two.',
+      status: 'draft',
+      tags: ['Charcoal', 'Study'],
+    });
+    expect(draft.slug).toBe('studio-process-note');
+    expect(journalService.list()).toHaveLength(1);
+    expect(journalService.listPublished()).toHaveLength(0);
+    expect(journalService.getBySlug('studio-process-note')).toBeNull();
+    expect(journalService.getBySlug('studio-process-note', { includeDrafts: true })?.id).toBe(
+      draft.id
+    );
+
+    const dup = journalService.create({
+      title: 'Studio Process Note',
+      excerpt: 'Second study.',
+      content: 'Second content.',
+      status: 'published',
+    });
+    expect(dup.slug).toBe('studio-process-note-2');
+    expect(dup.publishedAt).toBeTruthy();
+    expect(journalService.listPublished()).toHaveLength(1);
+    expect(journalService.getBySlug('studio-process-note-2')?.title).toBe('Studio Process Note');
+
+    const published = journalService.publish(draft.id);
+    expect(published?.status).toBe('published');
+    expect(journalService.listPublished()).toHaveLength(2);
+
+    journalService.unpublish(draft.id);
+    expect(journalService.listPublished()).toHaveLength(1);
+    expect(journalService.getBySlug('studio-process-note')).toBeNull();
+
+    expect(journalService.remove(draft.id)).toBe(true);
+    expect(journalService.remove(dup.id)).toBe(true);
+    expect(journalService.list()).toHaveLength(0);
+
+    // Corrupted journal storage recovers cleanly to []
+    localStorage.setItem(STORAGE_KEYS.JOURNAL, '{corrupted-json');
+    expect(journalService.list()).toEqual([]);
+  });
+
+  it('splits artist displayArtistName and studio artistName cleanly during settings migration', () => {
+    localStorage.setItem(
+      STORAGE_KEYS.SETTINGS,
+      JSON.stringify({
+        artistName: 'SKETCH_UP_SID',
+        artistBiography: 'Artist biography placeholder — old copy',
+        location: 'Configure studio location in Admin Settings',
+        whatsappNumber: '',
+      })
+    );
+    const migrated = getArtistSettings();
+    expect(migrated.artistName).toBe('SKETCH_UP_SID');
+    expect(migrated.displayArtistName).toBe('Siddhesh Gaonkar');
+    expect(migrated.location).toBe('Virar, Maharashtra, India');
+    expect(migrated.whatsappNumber).toBe('+91 87932 42979');
   });
 });

@@ -107,4 +107,42 @@ describe('Phase 6 Audit: Complete Workflow & Edge Cases', () => {
     const url = buildWhatsAppUrl(settingsService.get().whatsappNumber, lead);
     expect(url).toMatch(/^https:\/\/wa\.me\/919988776655\?text=/);
   });
+
+  it('builds clean bespoke commission WhatsApp messages without ₹0 totals or unframed SKUs', () => {
+    const zeroBreakdown = calculateFramingQuotation({
+      artworkBasePriceINR: 0,
+      artWidthInches: 24,
+      artHeightInches: 36,
+      frame: null,
+      matboardWidthInches: 0,
+      glazingId: 'none',
+    });
+
+    const commissionLead = leadService.submitInquiry({
+      customerName: 'Neha Deshmukh',
+      phone: '+91 98200 55443',
+      email: 'neha@example.com',
+      notes: 'Medium: Acrylic on Canvas | Desired Size: 24" × 36"\nWarm saffron background portrait.',
+      inquiryType: 'commission_or_print',
+      artworkId: 'commission-custom',
+      artworkTitle: 'Bespoke Commission (Acrylic on Canvas)',
+      artworkDimensions: '24" × 36"',
+      selectedFrameSKU: 'UNFRAMED',
+      selectedFrameName: 'To Be Discussed',
+      matboardWidth: 0,
+      matboardColor: 'None',
+      glazing: 'To Be Discussed',
+      priceBreakdown: zeroBreakdown,
+      totalPriceINR: 0,
+    });
+
+    const msg = buildWhatsAppInquiryMessage(commissionLead);
+    expect(msg).not.toContain('₹0');
+    expect(msg).not.toContain('Estimated Total: ₹0');
+    expect(msg).toContain('Custom quote based on size and medium');
+    expect(msg).toContain('Neha Deshmukh');
+    expect(msg).toContain('Acrylic on Canvas');
+    expect(msg).toContain('24" × 36"');
+    expect(msg).toContain('Warm saffron background portrait.');
+  });
 });

@@ -112,13 +112,18 @@ export function ArtworkCard({
           </h3>
 
           <span className="shrink-0 font-mono text-xs text-[#171717]">
-            {artwork.status === 'sold' ? '—' : displayPrice}
+            {artwork.status === 'sold'
+              ? '—'
+              : artwork.isProvisional
+                ? `Est. ${displayPrice}`
+                : displayPrice}
           </span>
         </div>
 
-        <div className="mt-2 flex items-center justify-between text-xs">
+        <div className="mt-2 flex items-center justify-between gap-2 text-xs">
           <span className="font-mono text-[11px] text-[#171717]/65">
             {formatDimensions(artwork.widthInches, artwork.heightInches)}
+            {artwork.isProvisional ? ' · Confirmed on inquiry' : ''}
           </span>
           <Link
             to={`/artwork/${artwork.slug}`}

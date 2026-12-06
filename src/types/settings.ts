@@ -1,5 +1,6 @@
 export interface ArtistSettings {
-  artistName: string;
+  artistName: string; // Studio brand name (e.g. SKETCH_UP_SID)
+  displayArtistName: string; // Artist personal name (e.g. Siddhesh Gaonkar)
   studioTitle: string;
   tagline: string;
   heroHeadline: string;
@@ -8,7 +9,7 @@ export interface ArtistSettings {
   paintingTechniques: string;
   exhibitionInfo: string;
   artistPortraitUrl: string;
-  whatsappNumber: string; // Digits with country code, e.g. 9198XXXXXXXX (empty until configured)
+  whatsappNumber: string; // Digits with country code, e.g. +91 87932 42979
   email: string;
   instagramUrl: string;
   location: string;

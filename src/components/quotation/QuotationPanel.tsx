@@ -47,12 +47,14 @@ export function QuotationPanel({
       <dl className="space-y-2.5 text-sm">
         <div className="flex items-baseline justify-between gap-4">
           <dt className="text-[#171717]/75">
-            {selectedPrintLabel
-              ? `Archival Print (${selectedPrintLabel})`
-              : 'Original Artwork Price'}
+            {isSold
+              ? 'Artwork / Commission Quote'
+              : selectedPrintLabel
+                ? `Archival Print (${selectedPrintLabel})`
+                : 'Original Artwork Price'}
           </dt>
           <dd className="font-mono text-xs font-medium text-[#171717]">
-            {isSold ? 'Private Collection' : formatINR(breakdown.artworkBasePriceINR)}
+            {isSold ? 'Discussed with Artist' : formatINR(breakdown.artworkBasePriceINR)}
           </dd>
         </div>
 
@@ -112,6 +114,11 @@ export function QuotationPanel({
             {formatINR(breakdown.totalPriceINR)}
           </span>
         </div>
+        {isSold && isFramed && (
+          <p className="mt-1 font-mono text-[11px] text-[#A7A19A]">
+            Framing reference only — artwork / commission quote discussed with artist.
+          </p>
+        )}
         {!isSold && isFramed && (
           <p className="mt-1 font-mono text-[11px] text-[#A7A19A]">
             Artwork {formatINR(breakdown.artworkBasePriceINR)} + Optional Framing{' '}

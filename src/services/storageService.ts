@@ -7,12 +7,18 @@ import type { Artwork, ArtworkCreateInput, ArtworkUpdateInput } from '../types/a
 import type { FrameCreateInput, FrameMolding, FrameUpdateInput } from '../types/framing';
 import type { CustomerLead, LeadCreateInput, LeadStatus } from '../types/lead';
 import type { ArtistSettings } from '../types/settings';
+import type {
+  JournalCreateInput,
+  JournalEntry,
+  JournalUpdateInput,
+} from '../types/journal';
 
 export const STORAGE_KEYS = {
   CATALOG: 'art_gallery_catalog_v1',
   FRAMES: 'art_gallery_frames_v1',
   LEADS: 'art_gallery_leads_v1',
   SETTINGS: 'art_gallery_settings_v1',
+  JOURNAL: 'art_gallery_journal_v1',
 } as const;
 
 export interface GalleryRepository {
@@ -31,6 +37,11 @@ export interface GalleryRepository {
   exportLeads(format: 'json' | 'csv'): string;
   getArtistSettings(): ArtistSettings;
   updateArtistSettings(patch: Partial<ArtistSettings>): ArtistSettings;
+  getJournalEntries(): JournalEntry[];
+  getJournalEntryBySlug(slug: string): JournalEntry | null;
+  saveJournalEntry(input: JournalCreateInput): JournalEntry;
+  updateJournalEntry(id: string, patch: JournalUpdateInput): JournalEntry | null;
+  deleteJournalEntry(id: string): boolean;
 }
 
 const memoryFallback = new Map<string, string>();
@@ -92,15 +103,11 @@ function writeRaw(key: string, value: string): void {
   if (storage) {
     try {
       storage.setItem(key, value);
-      if (key === STORAGE_KEYS.CATALOG) {
-        lastStorageQuotaExceeded = false;
-      }
+      lastStorageQuotaExceeded = false;
       return;
     } catch {
       // Fallback to in-memory map if quota exceeded
-      if (key === STORAGE_KEYS.CATALOG) {
-        lastStorageQuotaExceeded = true;
-      }
+      lastStorageQuotaExceeded = true;
     }
   }
   memoryFallback.set(key, value);
@@ -164,6 +171,21 @@ function isValidLead(item: unknown): item is CustomerLead {
   );
 }
 
+function isValidJournalEntry(item: unknown): item is JournalEntry {
+  if (!item || typeof item !== 'object') return false;
+  const j = item as Record<string, unknown>;
+  return (
+    typeof j.id === 'string' &&
+    typeof j.title === 'string' &&
+    typeof j.slug === 'string' &&
+    typeof j.excerpt === 'string' &&
+    typeof j.content === 'string' &&
+    (j.status === 'draft' || j.status === 'published') &&
+    typeof j.createdAt === 'string' &&
+    typeof j.updatedAt === 'string'
+  );
+}
+
 export function slugify(text: string): string {
   return (
     text
@@ -193,6 +215,9 @@ function ensureInitialized(): void {
   }
   if (readRaw(STORAGE_KEYS.SETTINGS) === null) {
     writeRaw(STORAGE_KEYS.SETTINGS, JSON.stringify(DEFAULT_ARTIST_SETTINGS));
+  }
+  if (readRaw(STORAGE_KEYS.JOURNAL) === null) {
+    writeRaw(STORAGE_KEYS.JOURNAL, JSON.stringify([]));
   }
 }
 
@@ -486,11 +511,14 @@ export function exportLeads(format: 'json' | 'csv'): string {
   return [headers.join(','), ...rows].join('\r\n');
 }
 
+const ARTIST_PROFILE_MIGRATION_KEY = 'art_gallery_sketchupsid_v4_artist_profile';
+
 export function getArtistSettings(): ArtistSettings {
   ensureInitialized();
   const parsed = safeParseObject<ArtistSettings>(readRaw(STORAGE_KEYS.SETTINGS));
   if (!parsed) {
     writeRaw(STORAGE_KEYS.SETTINGS, JSON.stringify(DEFAULT_ARTIST_SETTINGS));
+    writeRaw(ARTIST_PROFILE_MIGRATION_KEY, '1');
     return { ...DEFAULT_ARTIST_SETTINGS };
   }
   const migratedArtistName =
@@ -499,10 +527,68 @@ export function getArtistSettings(): ArtistSettings {
     parsed.artistName === 'sketchupsid'
       ? DEFAULT_ARTIST_SETTINGS.artistName
       : parsed.artistName;
+
+  if (readRaw(ARTIST_PROFILE_MIGRATION_KEY) === null) {
+    const isPlaceholderOrEarlierDefault = (
+      val: string | undefined,
+      needles: string[]
+    ) => !val || needles.some((needle) => val.includes(needle));
+
+    const upgraded: ArtistSettings = {
+      ...DEFAULT_ARTIST_SETTINGS,
+      ...parsed,
+      artistName: migratedArtistName,
+      displayArtistName: parsed.displayArtistName?.trim()
+        ? parsed.displayArtistName
+        : DEFAULT_ARTIST_SETTINGS.displayArtistName,
+      studioTitle: isPlaceholderOrEarlierDefault(parsed.studioTitle, [
+        'Original Fine Art & Studio Archive',
+      ])
+        ? DEFAULT_ARTIST_SETTINGS.studioTitle
+        : (parsed.studioTitle as string),
+      artistBiography: isPlaceholderOrEarlierDefault(parsed.artistBiography, [
+        'placeholder',
+        'more than just a hobby for him',
+      ])
+        ? DEFAULT_ARTIST_SETTINGS.artistBiography
+        : (parsed.artistBiography as string),
+      artistPhilosophy: isPlaceholderOrEarlierDefault(parsed.artistPhilosophy, [
+        'placeholder',
+        'everyday life',
+      ])
+        ? DEFAULT_ARTIST_SETTINGS.artistPhilosophy
+        : (parsed.artistPhilosophy as string),
+      paintingTechniques: isPlaceholderOrEarlierDefault(parsed.paintingTechniques, [
+        'placeholder',
+        'Acrylic and oil works',
+      ])
+        ? DEFAULT_ARTIST_SETTINGS.paintingTechniques
+        : (parsed.paintingTechniques as string),
+      exhibitionInfo: isPlaceholderOrEarlierDefault(parsed.exhibitionInfo, [
+        'placeholder',
+        'aims to showcase his artwork',
+      ])
+        ? DEFAULT_ARTIST_SETTINGS.exhibitionInfo
+        : (parsed.exhibitionInfo as string),
+      whatsappNumber: parsed.whatsappNumber?.trim()
+        ? parsed.whatsappNumber
+        : DEFAULT_ARTIST_SETTINGS.whatsappNumber,
+      location: isPlaceholderOrEarlierDefault(parsed.location, ['Configure studio location'])
+        ? DEFAULT_ARTIST_SETTINGS.location
+        : (parsed.location as string),
+    };
+    writeRaw(STORAGE_KEYS.SETTINGS, JSON.stringify(upgraded));
+    writeRaw(ARTIST_PROFILE_MIGRATION_KEY, '1');
+    return upgraded;
+  }
+
   return {
     ...DEFAULT_ARTIST_SETTINGS,
     ...parsed,
     artistName: migratedArtistName,
+    displayArtistName: parsed.displayArtistName?.trim()
+      ? parsed.displayArtistName
+      : DEFAULT_ARTIST_SETTINGS.displayArtistName,
   };
 }
 
@@ -514,6 +600,122 @@ export function updateArtistSettings(patch: Partial<ArtistSettings>): ArtistSett
   };
   writeRaw(STORAGE_KEYS.SETTINGS, JSON.stringify(next));
   return next;
+}
+
+export function getJournalEntries(): JournalEntry[] {
+  ensureInitialized();
+  const parsed = safeParseArray(readRaw(STORAGE_KEYS.JOURNAL), isValidJournalEntry);
+  if (parsed === null) {
+    writeRaw(STORAGE_KEYS.JOURNAL, JSON.stringify([]));
+    return [];
+  }
+  return parsed;
+}
+
+export function getJournalEntryBySlug(slug: string): JournalEntry | null {
+  const entries = getJournalEntries();
+  return entries.find((entry) => entry.slug === slug) ?? null;
+}
+
+export function saveJournalEntry(input: JournalCreateInput): JournalEntry {
+  const entries = getJournalEntries();
+  const baseSlug = slugify(input.slug?.trim() || input.title);
+  let uniqueSlug = baseSlug;
+  let suffix = 2;
+  while (entries.some((e) => e.slug === uniqueSlug)) {
+    uniqueSlug = `${baseSlug}-${suffix++}`;
+  }
+
+  const now = new Date().toISOString();
+  const cleanedTags = input.tags
+    ?.map((t) => t.trim())
+    .filter(Boolean);
+
+  const created: JournalEntry = {
+    id: input.id || generateId('jrn'),
+    title: input.title.trim(),
+    slug: uniqueSlug,
+    excerpt: input.excerpt.trim(),
+    content: input.content.trim(),
+    coverImageUrl: input.coverImageUrl?.trim() || undefined,
+    status: input.status,
+    createdAt: now,
+    updatedAt: now,
+    publishedAt:
+      input.status === 'published' ? input.publishedAt || now : input.publishedAt,
+    tags: cleanedTags && cleanedTags.length > 0 ? cleanedTags : undefined,
+  };
+
+  const next = [created, ...entries];
+  writeRaw(STORAGE_KEYS.JOURNAL, JSON.stringify(next));
+  return created;
+}
+
+export function updateJournalEntry(
+  id: string,
+  patch: JournalUpdateInput
+): JournalEntry | null {
+  const entries = getJournalEntries();
+  const idx = entries.findIndex((e) => e.id === id);
+  if (idx === -1) return null;
+
+  const existing = entries[idx];
+  let resolvedSlug = existing.slug;
+  if (patch.slug !== undefined && patch.slug.trim()) {
+    const baseSlug = slugify(patch.slug);
+    let candidate = baseSlug;
+    let suffix = 2;
+    while (entries.some((e) => e.id !== id && e.slug === candidate)) {
+      candidate = `${baseSlug}-${suffix++}`;
+    }
+    resolvedSlug = candidate;
+  }
+
+  const nextStatus = patch.status ?? existing.status;
+  const now = new Date().toISOString();
+  const nextPublishedAt =
+    patch.publishedAt !== undefined
+      ? patch.publishedAt
+      : nextStatus === 'published'
+        ? existing.publishedAt || now
+        : existing.publishedAt;
+
+  const cleanedTags =
+    patch.tags !== undefined
+      ? patch.tags.map((t) => t.trim()).filter(Boolean)
+      : existing.tags;
+
+  const updated: JournalEntry = {
+    ...existing,
+    ...patch,
+    id: existing.id,
+    createdAt: existing.createdAt,
+    title: patch.title !== undefined ? patch.title.trim() : existing.title,
+    excerpt: patch.excerpt !== undefined ? patch.excerpt.trim() : existing.excerpt,
+    content: patch.content !== undefined ? patch.content.trim() : existing.content,
+    coverImageUrl:
+      patch.coverImageUrl !== undefined
+        ? patch.coverImageUrl.trim() || undefined
+        : existing.coverImageUrl,
+    slug: resolvedSlug,
+    status: nextStatus,
+    updatedAt: now,
+    publishedAt: nextPublishedAt,
+    tags: cleanedTags && cleanedTags.length > 0 ? cleanedTags : undefined,
+  };
+
+  const next = [...entries];
+  next[idx] = updated;
+  writeRaw(STORAGE_KEYS.JOURNAL, JSON.stringify(next));
+  return updated;
+}
+
+export function deleteJournalEntry(id: string): boolean {
+  const entries = getJournalEntries();
+  const next = entries.filter((e) => e.id !== id);
+  if (next.length === entries.length) return false;
+  writeRaw(STORAGE_KEYS.JOURNAL, JSON.stringify(next));
+  return true;
 }
 
 export const storageRepository: GalleryRepository = {
@@ -532,4 +734,9 @@ export const storageRepository: GalleryRepository = {
   exportLeads,
   getArtistSettings,
   updateArtistSettings,
+  getJournalEntries,
+  getJournalEntryBySlug,
+  saveJournalEntry,
+  updateJournalEntry,
+  deleteJournalEntry,
 };

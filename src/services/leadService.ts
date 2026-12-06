@@ -3,10 +3,43 @@ import { formatDimensions, formatINR } from '../utils/formatCurrency';
 import { storageRepository } from './storageService';
 
 export function buildWhatsAppInquiryMessage(lead: CustomerLead): string {
+  const isCustomCommission =
+    lead.artworkId === 'commission-custom' ||
+    (lead.inquiryType === 'commission_or_print' &&
+      lead.selectedFrameSKU === 'UNFRAMED' &&
+      lead.totalPriceINR === 0);
+
+  if (isCustomCommission) {
+    const mediumMatch = lead.artworkTitle.match(/^Bespoke Commission \((.+)\)$/);
+    const requestedMedium = mediumMatch ? mediumMatch[1] : lead.artworkTitle;
+    const cleanedBrief = lead.notes
+      .replace(/^Medium:[^\n]*\n?/, '')
+      .trim();
+
+    const commissionLines = [
+      '*Custom Commission Inquiry*',
+      `Reference ID: ${lead.id}`,
+      '',
+      `*Collector:* ${lead.customerName}`,
+      `*Phone:* ${lead.phone}`,
+      lead.email ? `*Email:* ${lead.email}` : null,
+      '',
+      `*Requested Medium:* ${requestedMedium}`,
+      `*Requested Dimensions:* ${lead.artworkDimensions}`,
+      'Pricing: Custom quote based on size and medium.',
+      cleanedBrief ? '' : null,
+      cleanedBrief ? `*Creative Brief:* ${cleanedBrief}` : null,
+    ].filter((line): line is string => line !== null);
+
+    return commissionLines.join('\n');
+  }
+
   const isCommission = lead.inquiryType === 'commission_or_print';
   const heading = isCommission
     ? 'Commission / Archival Print Inquiry'
     : 'Original Artwork & Custom Framing Inquiry';
+
+  const isSoldCommissionRef = isCommission && lead.priceBreakdown.artworkBasePriceINR === 0;
 
   const lines = [
     `*${heading}*`,
@@ -30,11 +63,15 @@ export function buildWhatsAppInquiryMessage(lead: CustomerLead): string {
     )}`,
     '',
     `*Quotation Breakdown:*`,
-    `- Artwork Base Price: ${formatINR(lead.priceBreakdown.artworkBasePriceINR)}`,
+    isSoldCommissionRef
+      ? '- Artwork / Commission Quote: Discussed with Artist'
+      : `- Artwork Base Price: ${formatINR(lead.priceBreakdown.artworkBasePriceINR)}`,
     `- Frame Molding: ${formatINR(lead.priceBreakdown.frameCostINR)}`,
     `- Matboard: ${formatINR(lead.priceBreakdown.matCostINR)}`,
     `- Glazing: ${formatINR(lead.priceBreakdown.glazingCostINR)}`,
-    `*Estimated Total: ${formatINR(lead.totalPriceINR)}*`,
+    isSoldCommissionRef
+      ? `*Estimated Framing Reference: ${formatINR(lead.totalPriceINR)}*`
+      : `*Estimated Total: ${formatINR(lead.totalPriceINR)}*`,
   ].filter((line): line is string => line !== null);
 
   if (lead.notes.trim()) {
