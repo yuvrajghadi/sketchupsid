@@ -2,6 +2,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../../App';
+import { ArtworkImage } from '../../components/common/ArtworkImage';
+import { ArtworkFramePreview } from '../../components/framing/ArtworkFramePreview';
+import { Frame3DViewer } from '../../three/Frame3DViewer';
+import { SEED_ARTWORKS } from '../../data/seedData';
 
 class MockResizeObserver {
   observe() {}
@@ -697,5 +701,207 @@ describe('Artwork-First Portfolio & Optional Framing Studio Integration Tests', 
     const decodedCommMsg = decodeURIComponent(commWaLink.href.split('text=')[1]);
     expect(decodedCommMsg).not.toContain('₹0');
     expect(decodedCommMsg).toContain('Custom quote based on size and medium');
+  });
+
+  it('persists framing selections in URL parameters, restores on reload, and falls back safely on invalid params', async () => {
+    window.history.pushState({}, '', '/artwork/chhatrapati-shivaji-maharaj?customize=frame');
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    // Change frame -> URL updates
+    const oakBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Nordic Natural Oak')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      oakBtn.click();
+    });
+    expect(window.location.search).toContain('frame=frame-natural-oak');
+
+    // Change matboard width, color, glazing, and view mode -> URL updates
+    const matBtn25 = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('2.5 in Mat')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      matBtn25.click();
+    });
+    expect(window.location.search).toContain('mat=2.5');
+
+    const charcoalBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Charcoal')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      charcoalBtn.click();
+    });
+    expect(window.location.search).toContain('matColor=charcoal');
+
+    const museumGlassBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Museum Anti-Reflective Glass')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      museumGlassBtn.click();
+    });
+    expect(window.location.search).toContain('glazing=museum-glass');
+
+    const roomTab = Array.from(container.querySelectorAll('[role="tab"]')).find((b) =>
+      b.textContent?.includes('Room Preview')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      roomTab.click();
+    });
+    expect(window.location.search).toContain('view=room');
+
+    // Simulated refresh: remount App at the exact current URL
+    const savedUrl = `${window.location.pathname}${window.location.search}`;
+    await act(async () => {
+      root.unmount();
+    });
+    window.history.pushState({}, '', savedUrl);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    expect(container.querySelector('#framing-studio')).not.toBeNull();
+    expect(container.textContent).toContain('Nordic Natural Oak (OAK-NAT-03)');
+    expect(container.textContent).toContain('2.5" archival');
+    expect(container.textContent).toContain('Museum Anti-Reflective Glass');
+    expect(container.textContent).toContain('True Scale');
+
+    // Invalid URL params & incompatible floater on paper work fall back safely
+    await act(async () => {
+      root.unmount();
+    });
+    window.history.pushState(
+      {},
+      '',
+      '/artwork/shri-ganesha-colored-pencil?customize=frame&frame=frame-floater-walnut&mat=99&matColor=invalid&glazing=bad&view=unknown'
+    );
+    root = createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    expect(container.querySelector('#framing-studio')).not.toBeNull();
+    expect(container.textContent).toContain('No Frame (Unframed Artwork)');
+    expect(container.querySelector('canvas')).not.toBeNull();
+  });
+
+  it('opens fullscreen lightbox with Escape and backdrop-only close while preserving aspect ratio', async () => {
+    window.history.pushState({}, '', '/artwork/chhatrapati-shivaji-maharaj');
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    const trigger = container.querySelector(
+      'button[aria-label*="Inspect Chhatrapati Shivaji Maharaj"]'
+    ) as HTMLButtonElement;
+    expect(trigger).not.toBeNull();
+    await act(async () => {
+      trigger.click();
+    });
+
+    let lightbox = container.querySelector(
+      '[role="dialog"][aria-label*="Fullscreen Artwork View"]'
+    ) as HTMLElement;
+    expect(lightbox).not.toBeNull();
+    expect(document.body.style.overflow).toBe('hidden');
+
+    // Image preserves natural aspect ratio (object-contain) and clicking image does NOT close lightbox
+    const lightboxImg = lightbox.querySelector('img') as HTMLImageElement;
+    expect(lightboxImg).not.toBeNull();
+    expect(lightboxImg.className).toContain('object-contain');
+    await act(async () => {
+      lightboxImg.click();
+    });
+    expect(
+      container.querySelector('[role="dialog"][aria-label*="Fullscreen Artwork View"]')
+    ).not.toBeNull();
+
+    // Backdrop click closes lightbox and restores body overflow
+    await act(async () => {
+      lightbox.click();
+    });
+    expect(
+      container.querySelector('[role="dialog"][aria-label*="Fullscreen Artwork View"]')
+    ).toBeNull();
+    expect(document.body.style.overflow).toBe('');
+
+    // Reopen and verify Escape key + Close button behavior
+    await act(async () => {
+      trigger.click();
+    });
+    expect(
+      container.querySelector('[role="dialog"][aria-label*="Fullscreen Artwork View"]')
+    ).not.toBeNull();
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(
+      container.querySelector('[role="dialog"][aria-label*="Fullscreen Artwork View"]')
+    ).toBeNull();
+    expect(document.body.style.overflow).toBe('');
+  });
+
+  it('shows neutral loading/error states without synthetic paintings and omits unconfirmed oil claims', async () => {
+    // Broken / empty image renders neutral placeholder without synthetic data:image fallback
+    await act(async () => {
+      root.render(
+        <div>
+          <ArtworkImage
+            artwork={{
+              id: 'broken-test',
+              title: 'Broken Test Artwork',
+              medium: 'Acrylic on Canvas',
+              widthInches: 16,
+              heightInches: 20,
+              imageUrl: 'https://invalid.example.invalid/missing.jpg',
+            }}
+          />
+          <ArtworkFramePreview
+            artwork={{ ...SEED_ARTWORKS[0], imageUrl: '' }}
+            artWidthInches={16}
+            artHeightInches={20}
+            frame={null}
+            matboardWidth={0}
+            matboardColor="museum-white"
+            glazingId="none"
+          />
+          <Frame3DViewer
+            artwork={{ ...SEED_ARTWORKS[0], imageUrl: '' }}
+            artWidthInches={16}
+            artHeightInches={20}
+            frame={null}
+            matboardWidth={0}
+            matboardColor="museum-white"
+            glazingId="none"
+          />
+        </div>
+      );
+    });
+
+    const imgEl = container.querySelector('img') as HTMLImageElement;
+    expect(imgEl).not.toBeNull();
+    await act(async () => {
+      imgEl.dispatchEvent(new Event('error'));
+    });
+
+    expect(container.textContent).toContain('Artwork preview unavailable');
+    expect(container.textContent).toContain('3D artwork texture unavailable');
+    expect(container.querySelector('img')).toBeNull();
+
+    // Commission medium options contain zero unsupported Oil / Watercolor claims
+    await act(async () => {
+      root.unmount();
+    });
+    window.history.pushState({}, '', '/commission');
+    root = createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+    const datalistHtml = container.querySelector('#commission-medium-options')?.innerHTML ?? '';
+    expect(datalistHtml).not.toContain('Oil on Canvas');
+    expect(datalistHtml).not.toContain('Watercolor');
+    expect(container.textContent).not.toContain('Oil on Canvas');
   });
 });

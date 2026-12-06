@@ -40,9 +40,8 @@ export function GlazingSelector({
         >
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#244FDC]" />
           <span>
-            Stretched oil and acrylic canvases are varnished to breathe and preserve physical
-            brushwork—<strong>Open Canvas / No Glass</strong> is typically preferred unless
-            displaying in high-humidity environments.
+            Stretched canvases are typically displayed unglazed (<strong>Open Canvas / No Glass</strong>)
+            to preserve surface texture and minimize glare.
           </span>
         </div>
       )}

@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Box,
   Eye,
   Home,
+  Maximize2,
   MessageCircle,
   Sparkles,
   X,
@@ -41,6 +42,10 @@ const STATUS_META = {
   print_edition: { label: 'Signed Archival Edition', dot: 'bg-[#244FDC]', text: 'text-[#244FDC]' },
 } as const;
 
+const VALID_MAT_COLORS = new Set<MatboardColorId>(['museum-white', 'warm-cream', 'charcoal']);
+const VALID_GLAZINGS = new Set<GlazingOptionId>(['none', 'clear-acrylic', 'museum-glass']);
+const VALID_VIEWS = new Set<PreviewMode>(['2d', '3d', 'room']);
+
 export function ArtworkDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -50,49 +55,93 @@ export function ArtworkDetailPage() {
   const frames = useMemo(() => frameService.list(), []);
 
   const isFramingStudioOpen = searchParams.get('customize') === 'frame';
-
-  const [previewMode, setPreviewMode] = useState<PreviewMode>('2d');
-  const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
-  const [matboardWidth, setMatboardWidth] = useState<MatboardWidthInches>(0);
-  const [matboardColor, setMatboardColor] = useState<MatboardColorId>('museum-white');
-  const [glazingId, setGlazingId] = useState<GlazingOptionId>('none');
-  const [selectedPrintSizeId, setSelectedPrintSizeId] = useState<string | undefined>(undefined);
   const [inquiryOpen, setInquiryOpen] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const lightboxTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const lightboxCloseRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    if (!artwork) return;
-    setPreviewMode('2d');
-    setSelectedFrameId(null);
-    setMatboardWidth(0);
-    setGlazingId('none');
     setInquiryOpen(false);
-
-    if (artwork.status === 'print_edition' && artwork.printSizes && artwork.printSizes.length > 0) {
-      setSelectedPrintSizeId(artwork.printSizes[1]?.id ?? artwork.printSizes[0].id);
-    } else {
-      setSelectedPrintSizeId(undefined);
-    }
+    setLightboxOpen(false);
   }, [artwork?.id]);
+
+  // Accessible Escape key, scroll-lock, and focus restoration for Fullscreen Lightbox
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const focusTimer = window.setTimeout(() => {
+      lightboxCloseRef.current?.focus();
+    }, 0);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = prevOverflow;
+      lightboxTriggerRef.current?.focus();
+    };
+  }, [lightboxOpen]);
+
+  // Derive framing & viewing state directly from URL searchParams with strict validation
+  const previewMode: PreviewMode = useMemo(() => {
+    const raw = searchParams.get('view') as PreviewMode | null;
+    return raw && VALID_VIEWS.has(raw) ? raw : '2d';
+  }, [searchParams]);
+
+  const selectedFrame = useMemo(() => {
+    const rawFrame = searchParams.get('frame');
+    if (!rawFrame || !artwork) return null;
+    const match = frames.find((f) => f.id === rawFrame) ?? null;
+    if (!match) return null;
+    if (match.isFloater && !artwork.isStretchedCanvas) return null;
+    return match;
+  }, [searchParams, frames, artwork]);
+
+  const selectedFrameId = selectedFrame?.id ?? null;
+
+  const matboardWidth: MatboardWidthInches = useMemo(() => {
+    if (!selectedFrame || selectedFrame.isFloater) return 0;
+    const rawMat = searchParams.get('mat');
+    if (rawMat === '1.5') return 1.5;
+    if (rawMat === '2.5') return 2.5;
+    return 0;
+  }, [searchParams, selectedFrame]);
+
+  const matboardColor: MatboardColorId = useMemo(() => {
+    const rawColor = searchParams.get('matColor') as MatboardColorId | null;
+    return rawColor && VALID_MAT_COLORS.has(rawColor) ? rawColor : 'museum-white';
+  }, [searchParams]);
+
+  const glazingId: GlazingOptionId = useMemo(() => {
+    if (!selectedFrame) return 'none';
+    const rawGlazing = searchParams.get('glazing') as GlazingOptionId | null;
+    return rawGlazing && VALID_GLAZINGS.has(rawGlazing) ? rawGlazing : 'none';
+  }, [searchParams, selectedFrame]);
 
   const selectedPrintOption = useMemo(() => {
     if (!artwork || artwork.status !== 'print_edition' || !artwork.printSizes?.length) {
       return null;
     }
-    return (
-      artwork.printSizes.find((p) => p.id === selectedPrintSizeId) ?? artwork.printSizes[0]
-    );
-  }, [artwork, selectedPrintSizeId]);
+    const rawPrint = searchParams.get('print');
+    if (rawPrint) {
+      const matched = artwork.printSizes.find((p) => p.id === rawPrint);
+      if (matched) return matched;
+    }
+    return artwork.printSizes[1] ?? artwork.printSizes[0];
+  }, [artwork, searchParams]);
 
   const activeArtWidth = selectedPrintOption?.widthInches ?? artwork?.widthInches ?? 24;
   const activeArtHeight = selectedPrintOption?.heightInches ?? artwork?.heightInches ?? 24;
   const activeBasePrice = selectedPrintOption?.priceINR ?? artwork?.basePriceINR ?? 0;
   const isSoldArtwork = artwork?.status === 'sold';
   const quotableBasePrice = isSoldArtwork ? 0 : activeBasePrice;
-
-  const selectedFrame = useMemo(
-    () => frames.find((f) => f.id === selectedFrameId) ?? null,
-    [frames, selectedFrameId]
-  );
 
   const breakdown = useMemo(
     () =>
@@ -184,41 +233,97 @@ export function ArtworkDetailPage() {
   const isSold = artwork.status === 'sold';
   const statusInfo = STATUS_META[artwork.status];
 
+  const updateParams = (
+    mutate: (next: URLSearchParams) => void,
+    options?: { replace?: boolean }
+  ) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        mutate(next);
+        return next;
+      },
+      { replace: options?.replace ?? true }
+    );
+  };
+
   const openFramingStudio = () => {
-    const next = new URLSearchParams(searchParams);
-    next.set('customize', 'frame');
-    setSearchParams(next);
+    updateParams((next) => next.set('customize', 'frame'), { replace: false });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const returnToArtworkDetails = () => {
-    const next = new URLSearchParams(searchParams);
-    next.delete('customize');
-    setSearchParams(next);
+    updateParams((next) => next.delete('customize'), { replace: false });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSelectFrame = (frameId: string | null) => {
-    setSelectedFrameId(frameId);
     const nextFrame = frames.find((f) => f.id === frameId) ?? null;
-    if (!nextFrame || nextFrame.isFloater) {
-      setMatboardWidth(0);
-    } else if (matboardWidth === 0 && !artwork.isStretchedCanvas) {
-      setMatboardWidth(1.5);
-    }
-    if (!nextFrame) {
-      setGlazingId('none');
-    }
+    updateParams((next) => {
+      if (!nextFrame || (nextFrame.isFloater && !artwork.isStretchedCanvas)) {
+        next.delete('frame');
+        next.delete('mat');
+        next.delete('matColor');
+        next.delete('glazing');
+        return;
+      }
+      next.set('frame', nextFrame.id);
+      if (nextFrame.isFloater) {
+        next.delete('mat');
+        next.delete('matColor');
+      } else if (!next.get('mat') && !artwork.isStretchedCanvas) {
+        next.set('mat', '1.5');
+      }
+    });
   };
 
   const clearFrameSelection = () => {
-    setSelectedFrameId(null);
-    setMatboardWidth(0);
-    setGlazingId('none');
+    updateParams((next) => {
+      next.delete('frame');
+      next.delete('mat');
+      next.delete('matColor');
+      next.delete('glazing');
+    });
+  };
+
+  const handlePreviewModeChange = (mode: PreviewMode) => {
+    updateParams((next) => {
+      if (mode === '2d') next.delete('view');
+      else next.set('view', mode);
+    });
+  };
+
+  const handleMatboardWidthChange = (width: MatboardWidthInches) => {
+    updateParams((next) => {
+      if (width === 0) {
+        next.delete('mat');
+      } else {
+        next.set('mat', String(width));
+      }
+    });
+  };
+
+  const handleMatboardColorChange = (color: MatboardColorId) => {
+    updateParams((next) => {
+      if (color === 'museum-white') next.delete('matColor');
+      else next.set('matColor', color);
+    });
+  };
+
+  const handleGlazingChange = (id: GlazingOptionId) => {
+    updateParams((next) => {
+      if (id === 'none') next.delete('glazing');
+      else next.set('glazing', id);
+    });
+  };
+
+  const handlePrintSizeChange = (sizeId: string) => {
+    updateParams((next) => next.set('print', sizeId));
   };
 
   return (
-    <div className="gallery-fade-in mx-auto max-w-[1400px] overflow-x-hidden px-5 pt-6 pb-24 sm:px-8 lg:px-12 lg:py-10">
+    <>
+      <div className="gallery-fade-in mx-auto max-w-[1400px] overflow-x-hidden px-5 pt-6 pb-24 sm:px-8 lg:px-12 lg:py-10">
       {/* Top Exhibition Index Bar */}
       <div className="mb-8 flex flex-wrap items-center justify-between gap-3 border-b border-[#171717]/15 pb-4">
         {isFramingStudioOpen ? (
@@ -273,11 +378,23 @@ export function ArtworkDetailPage() {
               </span>
 
               <div className="flex items-center justify-center">
-                <ArtworkImage
-                  artwork={artwork}
-                  priority
-                  className="max-h-[580px] w-auto max-w-full shadow-[0_28px_64px_rgba(23,23,23,0.2)]"
-                />
+                <button
+                  ref={lightboxTriggerRef}
+                  type="button"
+                  onClick={() => setLightboxOpen(true)}
+                  aria-label={`Inspect ${artwork.title} in fullscreen`}
+                  className="group relative flex cursor-zoom-in items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[#244FDC]"
+                >
+                  <ArtworkImage
+                    artwork={artwork}
+                    priority
+                    className="max-h-[580px] w-auto max-w-full shadow-[0_28px_64px_rgba(23,23,23,0.2)] transition-transform duration-300 group-hover:scale-[1.01]"
+                  />
+                  <span className="pointer-events-none absolute right-3 bottom-3 inline-flex items-center gap-1.5 border border-[#171717]/20 bg-[#F4EBDD]/92 px-2.5 py-1 font-mono text-[10px] tracking-[0.16em] text-[#171717] uppercase opacity-80 transition-opacity group-hover:opacity-100">
+                    <Maximize2 className="h-3 w-3 text-[#244FDC]" />
+                    Inspect
+                  </span>
+                </button>
               </div>
             </div>
 
@@ -350,7 +467,7 @@ export function ArtworkDetailPage() {
                       <button
                         key={size.id}
                         type="button"
-                        onClick={() => setSelectedPrintSizeId(size.id)}
+                        onClick={() => handlePrintSizeChange(size.id)}
                         aria-pressed={active}
                         className={`flex w-full items-center justify-between border px-4 py-3 text-xs transition-colors ${
                           active
@@ -498,7 +615,7 @@ export function ArtworkDetailPage() {
                   type="button"
                   role="tab"
                   aria-selected={previewMode === '2d'}
-                  onClick={() => setPreviewMode('2d')}
+                  onClick={() => handlePreviewModeChange('2d')}
                   className={`relative inline-flex items-center gap-1.5 py-1.5 font-mono text-[11px] tracking-[0.18em] uppercase transition-colors ${
                     previewMode === '2d'
                       ? 'font-medium text-[#171717] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#244FDC]'
@@ -512,7 +629,7 @@ export function ArtworkDetailPage() {
                   type="button"
                   role="tab"
                   aria-selected={previewMode === '3d'}
-                  onClick={() => setPreviewMode('3d')}
+                  onClick={() => handlePreviewModeChange('3d')}
                   className={`relative inline-flex items-center gap-1.5 py-1.5 font-mono text-[11px] tracking-[0.18em] uppercase transition-colors ${
                     previewMode === '3d'
                       ? 'font-medium text-[#171717] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#244FDC]'
@@ -526,7 +643,7 @@ export function ArtworkDetailPage() {
                   type="button"
                   role="tab"
                   aria-selected={previewMode === 'room'}
-                  onClick={() => setPreviewMode('room')}
+                  onClick={() => handlePreviewModeChange('room')}
                   className={`relative inline-flex items-center gap-1.5 py-1.5 font-mono text-[11px] tracking-[0.18em] uppercase transition-colors ${
                     previewMode === 'room'
                       ? 'font-medium text-[#171717] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#244FDC]'
@@ -621,7 +738,7 @@ export function ArtworkDetailPage() {
                         <button
                           key={size.id}
                           type="button"
-                          onClick={() => setSelectedPrintSizeId(size.id)}
+                          onClick={() => handlePrintSizeChange(size.id)}
                           aria-pressed={active}
                           className={`flex items-center justify-between border px-3.5 py-2.5 text-xs transition-colors ${
                             active
@@ -651,15 +768,15 @@ export function ArtworkDetailPage() {
               selectedFrame={selectedFrame}
               matboardWidth={matboardWidth}
               matboardColor={matboardColor}
-              onWidthChange={setMatboardWidth}
-              onColorChange={setMatboardColor}
+              onWidthChange={handleMatboardWidthChange}
+              onColorChange={handleMatboardColorChange}
             />
 
             <GlazingSelector
               selectedFrame={selectedFrame}
               isStretchedCanvas={artwork.isStretchedCanvas}
               glazingId={glazingId}
-              onSelect={setGlazingId}
+              onSelect={handleGlazingChange}
             />
 
             <QuotationPanel
@@ -704,22 +821,79 @@ export function ArtworkDetailPage() {
           </div>
         </div>
       )}
-
-      <InquiryModal
-        key={artwork.id}
-        isOpen={inquiryOpen}
-        onClose={() => setInquiryOpen(false)}
-        artwork={artwork}
-        artWidthInches={activeArtWidth}
-        artHeightInches={activeArtHeight}
-        selectedPrintLabel={selectedPrintOption?.label}
-        selectedFrame={selectedFrame}
-        matboardWidth={matboardWidth}
-        matboardColorLabel={matColorOption.label}
-        glazingLabel={glazingOption.label}
-        breakdown={breakdown}
-        whatsappNumber={settings.whatsappNumber}
-      />
     </div>
+
+    {/* Fullscreen Museum Artwork Lightbox */}
+    {lightboxOpen && (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${artwork.title} — Fullscreen Artwork View`}
+        onClick={() => setLightboxOpen(false)}
+        className="fixed inset-0 z-50 flex flex-col justify-between bg-[#171717]/95 p-4 text-[#F4EBDD] sm:p-8"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="mx-auto flex w-full max-w-[1400px] items-center justify-between gap-4 border-b border-[#F4EBDD]/15 pb-3"
+        >
+          <div className="min-w-0">
+            <p className="truncate font-serif text-xl font-light text-[#F4EBDD] sm:text-2xl">
+              {artwork.title}
+            </p>
+            <p className="font-mono text-[10px] tracking-[0.18em] text-[#F4EBDD]/65 uppercase">
+              {artwork.medium} · {formatDimensions(activeArtWidth, activeArtHeight)}
+            </p>
+          </div>
+          <button
+            ref={lightboxCloseRef}
+            type="button"
+            onClick={() => setLightboxOpen(false)}
+            aria-label="Close fullscreen artwork view"
+            className="inline-flex shrink-0 items-center gap-2 border border-[#F4EBDD]/30 px-3.5 py-2 font-mono text-[11px] tracking-[0.18em] text-[#F4EBDD] uppercase hover:border-[#E34832] hover:bg-[#E34832]"
+          >
+            <X className="h-4 w-4" />
+            Close
+          </button>
+        </div>
+
+        <div className="flex flex-1 items-center justify-center overflow-hidden py-4">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-full max-w-full items-center justify-center"
+          >
+            <ArtworkImage
+              artwork={artwork}
+              priority
+              className="max-h-[78vh] max-w-[92vw]"
+              imgClassName="max-h-[78vh] max-w-[92vw] w-auto h-auto object-contain"
+            />
+          </div>
+        </div>
+
+        <p
+          onClick={(e) => e.stopPropagation()}
+          className="text-center font-mono text-[10px] tracking-[0.2em] text-[#F4EBDD]/55 uppercase"
+        >
+          Press Escape or tap backdrop to return
+        </p>
+      </div>
+    )}
+
+    <InquiryModal
+      key={artwork.id}
+      isOpen={inquiryOpen}
+      onClose={() => setInquiryOpen(false)}
+      artwork={artwork}
+      artWidthInches={activeArtWidth}
+      artHeightInches={activeArtHeight}
+      selectedPrintLabel={selectedPrintOption?.label}
+      selectedFrame={selectedFrame}
+      matboardWidth={matboardWidth}
+      matboardColorLabel={matColorOption.label}
+      glazingLabel={glazingOption.label}
+      breakdown={breakdown}
+      whatsappNumber={settings.whatsappNumber}
+    />
+  </>
   );
 }

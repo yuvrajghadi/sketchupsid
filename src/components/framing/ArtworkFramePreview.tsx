@@ -7,7 +7,6 @@ import type {
   MatboardWidthInches,
 } from '../../types/framing';
 import { getMatboardColor } from '../../utils/pricing';
-import { paintProceduralArtwork } from '../../utils/imageUtils';
 
 interface ArtworkFramePreviewProps {
   artwork: Artwork;
@@ -201,6 +200,9 @@ export function ArtworkFramePreview({
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [loadedImage, setLoadedImage] = useState<HTMLImageElement | null>(null);
+  const [imageStatus, setImageStatus] = useState<'loading' | 'loaded' | 'error'>(
+    artwork.imageUrl ? 'loading' : 'error'
+  );
   const [containerSize, setContainerSize] = useState({ width: 640, height: 520 });
 
   // Load image safely without forcing CORS headers (2D Canvas drawImage doesn't need CORS)
@@ -209,19 +211,25 @@ export function ArtworkFramePreview({
     setLoadedImage(null);
 
     if (!artwork.imageUrl) {
+      setImageStatus('error');
       return () => {
         active = false;
       };
     }
 
+    setImageStatus('loading');
     const img = new Image();
     img.onload = () => {
       if (active) {
         setLoadedImage(img);
+        setImageStatus('loaded');
       }
     };
     img.onerror = () => {
-      if (active) setLoadedImage(null);
+      if (active) {
+        setLoadedImage(null);
+        setImageStatus('error');
+      }
     };
     img.src = artwork.imageUrl;
 
@@ -470,13 +478,12 @@ export function ArtworkFramePreview({
       }
       ctx.drawImage(loadedImage, drawX, drawY, drawW, drawH);
     } else {
-      paintProceduralArtwork(ctx, artX, artY, artW, artH, {
-        id: artwork.id,
-        title: artwork.title,
-        medium: artwork.medium,
-        widthInches: artWidthInches,
-        heightInches: artHeightInches,
-      });
+      // Neutral archival backing while loading or if source artwork failed to load
+      ctx.fillStyle = '#EAE5DC';
+      ctx.fillRect(artX, artY, artW, artH);
+      ctx.strokeStyle = 'rgba(23, 23, 23, 0.14)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(artX + 0.5, artY + 0.5, Math.max(0, artW - 1), Math.max(0, artH - 1));
     }
 
     // Subtle edge shadow under mat or unframed canvas edge
@@ -531,6 +538,16 @@ export function ArtworkFramePreview({
         aria-label={`Custom framing preview of ${artwork.title}`}
         className="block h-full w-full"
       />
+      {imageStatus !== 'loaded' && (
+        <div
+          role="status"
+          className="pointer-events-none absolute inset-0 flex items-center justify-center p-4"
+        >
+          <span className="border border-[#171717]/15 bg-[#FAF9F6]/92 px-3 py-1.5 font-mono text-[10px] tracking-[0.16em] text-[#77716A] uppercase">
+            {imageStatus === 'error' ? 'Artwork preview unavailable' : 'Loading artwork preview...'}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

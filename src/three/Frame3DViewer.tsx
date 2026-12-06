@@ -9,7 +9,6 @@ import type {
   MatboardColorId,
   MatboardWidthInches,
 } from '../types/framing';
-import { generateProceduralArtworkDataUrl } from '../utils/imageUtils';
 import { getMatboardColor } from '../utils/pricing';
 
 interface Frame3DViewerProps {
@@ -20,6 +19,23 @@ interface Frame3DViewerProps {
   matboardWidth: MatboardWidthInches;
   matboardColor: MatboardColorId;
   glazingId: GlazingOptionId;
+}
+
+type TextureLoadStatus = 'loading' | 'loaded' | 'error';
+
+function createNeutralCanvasTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#EAE5DC';
+    ctx.fillRect(0, 0, 64, 64);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 class WebGLErrorBoundary extends Component<
@@ -99,7 +115,8 @@ function FramedArtworkMesh({
   matboardWidth,
   matboardColor,
   glazingId,
-}: Frame3DViewerProps) {
+  onTextureStatusChange,
+}: Frame3DViewerProps & { onTextureStatusChange: (status: TextureLoadStatus) => void }) {
   // Scale: 1 Three.js unit = 12 inches (1 foot)
   const SCALE = 1 / 12;
   const artW = artWidthInches * SCALE;
@@ -116,47 +133,32 @@ function FramedArtworkMesh({
   const innerOpeningH = artH + 2 * effectiveMat + 2 * floaterGap;
   const outerW = innerOpeningW + 2 * borderW;
 
-  const initialProceduralTexture = useMemo(() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = Math.max(256, Math.round((512 * artHeightInches) / Math.max(1, artWidthInches)));
-    const dataUrl = generateProceduralArtworkDataUrl({
-      id: artwork.id,
-      title: artwork.title,
-      medium: artwork.medium,
-      widthInches: artWidthInches,
-      heightInches: artHeightInches,
-    });
-    const img = new Image();
-    const tex = new THREE.Texture(img);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    img.onload = () => {
-      tex.needsUpdate = true;
-    };
-    img.src = dataUrl;
-    return tex;
-  }, [artwork.id, artwork.title, artwork.medium, artWidthInches, artHeightInches]);
-
-  const [artTexture, setArtTexture] = useState<THREE.Texture>(initialProceduralTexture);
+  const neutralTexture = useMemo(() => createNeutralCanvasTexture(), []);
+  const [artTexture, setArtTexture] = useState<THREE.Texture>(neutralTexture);
 
   useEffect(() => {
-    setArtTexture(initialProceduralTexture);
-    return () => {
-      initialProceduralTexture.dispose();
-    };
-  }, [initialProceduralTexture]);
+    setArtTexture(neutralTexture);
+  }, [neutralTexture]);
 
-  // Attempt CORS-clean texture upgrade for external URLs without colliding with non-CORS <img> cache
+  useEffect(() => {
+    return () => {
+      neutralTexture.dispose();
+    };
+  }, [neutralTexture]);
+
+  // Load real artwork texture without ever substituting a fake synthetic painting
   useEffect(() => {
     let active = true;
     let upgradedTexture: THREE.Texture | null = null;
 
     if (!artwork.imageUrl) {
+      onTextureStatusChange('error');
       return () => {
         active = false;
       };
     }
 
+    onTextureStatusChange('loading');
     const isRemoteHttp = /^https?:\/\//i.test(artwork.imageUrl);
     let corsUrl = artwork.imageUrl;
     if (isRemoteHttp) {
@@ -209,9 +211,12 @@ function FramedArtworkMesh({
       tex.needsUpdate = true;
       upgradedTexture = tex;
       setArtTexture(tex);
+      onTextureStatusChange('loaded');
     };
     img.onerror = () => {
-      // Keep initialProceduralTexture silently if remote host blocks CORS
+      if (!active) return;
+      setArtTexture(neutralTexture);
+      onTextureStatusChange('error');
     };
     img.src = corsUrl;
 
@@ -221,7 +226,7 @@ function FramedArtworkMesh({
         upgradedTexture.dispose();
       }
     };
-  }, [artwork.imageUrl, artWidthInches, artHeightInches]);
+  }, [artwork.imageUrl, artWidthInches, artHeightInches, neutralTexture, onTextureStatusChange]);
 
   // Procedural frame finish texture with proper disposal
   const frameTexture = useMemo(() => {
@@ -411,9 +416,12 @@ function FramedArtworkMesh({
 export function Frame3DViewer(props: Frame3DViewerProps) {
   const maxInches = Math.max(props.artWidthInches, props.artHeightInches);
   const cameraDistance = Math.max(2.6, (maxInches / 12) * 1.45);
+  const [textureStatus, setTextureStatus] = useState<TextureLoadStatus>(
+    props.artwork.imageUrl ? 'loading' : 'error'
+  );
 
   return (
-    <div className="relative h-[340px] w-full overflow-hidden border border-[#E7E3DC] bg-[#EFECE5] sm:h-[480px] lg:h-[540px]">
+    <div className="relative h-[340px] w-full touch-pan-y overflow-hidden border border-[#E7E3DC] bg-[#EFECE5] sm:h-[480px] lg:h-[540px]">
       <WebGLErrorBoundary>
         <Canvas
           shadows
@@ -431,7 +439,7 @@ export function Frame3DViewer(props: Frame3DViewerProps) {
           <directionalLight position={[-3, -1, 2.5]} intensity={0.4} />
           <pointLight position={[0, 2, -2.5]} intensity={0.35} />
 
-          <FramedArtworkMesh {...props} />
+          <FramedArtworkMesh {...props} onTextureStatusChange={setTextureStatus} />
 
           <ContactShadows
             position={[0, -(props.artHeightInches / 24) - 0.45, 0]}
@@ -447,14 +455,27 @@ export function Frame3DViewer(props: Frame3DViewerProps) {
             maxDistance={cameraDistance * 1.75}
             minPolarAngle={Math.PI * 0.2}
             maxPolarAngle={Math.PI * 0.8}
-            minAzimuthAngle={-Math.PI * 0.65}
-            maxAzimuthAngle={Math.PI * 0.65}
+            touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE }}
           />
         </Canvas>
       </WebGLErrorBoundary>
 
+      {textureStatus !== 'loaded' && (
+        <div
+          role="status"
+          className="pointer-events-none absolute top-3 left-3 border border-[#E7E3DC] bg-[#FAF9F6]/92 px-3 py-1.5 font-mono text-[10px] tracking-[0.14em] text-[#77716A] uppercase"
+        >
+          {textureStatus === 'error'
+            ? '3D artwork texture unavailable — use 2D Studio preview'
+            : 'Loading artwork preview...'}
+        </div>
+      )}
+
       <div className="pointer-events-none absolute bottom-3 left-3 border border-[#E7E3DC] bg-[#FAF9F6]/90 px-3 py-1.5 text-[11px] text-[#77716A]">
-        Drag to inspect frame depth &amp; profile · Scroll to zoom
+        <span className="hidden sm:inline">
+          Drag 360° to inspect frame depth &amp; stretcher · Scroll to zoom
+        </span>
+        <span className="sm:hidden">Drag 360° to inspect depth · Pinch to zoom</span>
       </div>
     </div>
   );

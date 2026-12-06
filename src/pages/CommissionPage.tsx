@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { CheckCircle2, MessageCircle } from 'lucide-react';
+import { artworkService } from '../services/artworkService';
 import { useArtistSettings } from '../hooks/useArtistSettings';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { buildWhatsAppUrl, leadService } from '../services/leadService';
@@ -14,11 +15,19 @@ export function CommissionPage() {
     canonicalPath: '/commission',
   });
 
+  const catalogMediums = useMemo(() => {
+    const distinct = new Set<string>();
+    for (const art of artworkService.list()) {
+      if (art.medium?.trim()) distinct.add(art.medium.trim());
+    }
+    return Array.from(distinct);
+  }, []);
+
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
-  const [preferredMedium, setPreferredMedium] = useState('Oil on Canvas');
-  const [dimensions, setDimensions] = useState('36" × 24"');
+  const [preferredMedium, setPreferredMedium] = useState('To Be Discussed');
+  const [dimensions, setDimensions] = useState('16" × 20"');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
   const [submittedUrl, setSubmittedUrl] = useState<string | null>(null);
@@ -202,16 +211,20 @@ export function CommissionPage() {
                   <label className="block font-mono text-[10px] tracking-[0.2em] text-[#171717]/70 uppercase">
                     Preferred Medium
                   </label>
-                  <select
+                  <input
+                    type="text"
+                    list="commission-medium-options"
                     value={preferredMedium}
                     onChange={(e) => setPreferredMedium(e.target.value)}
+                    placeholder="Choose or enter medium"
                     className="mt-2 w-full border-b border-[#171717]/30 bg-transparent py-2.5 text-sm text-[#171717] focus:border-[#244FDC] focus:outline-none"
-                  >
-                    <option>Oil on Canvas</option>
-                    <option>Acrylic on Canvas</option>
-                    <option>Watercolor</option>
-                    <option>Mixed Media</option>
-                  </select>
+                  />
+                  <datalist id="commission-medium-options">
+                    <option value="To Be Discussed" />
+                    {catalogMediums.map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
                 </div>
                 <div>
                   <label className="block font-mono text-[10px] tracking-[0.2em] text-[#171717]/70 uppercase">

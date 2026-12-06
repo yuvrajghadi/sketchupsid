@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Artwork } from '../../types/artwork';
-import { generateProceduralArtworkDataUrl } from '../../utils/imageUtils';
 
 interface ArtworkImageProps {
   artwork: Pick<Artwork, 'id' | 'title' | 'medium' | 'widthInches' | 'heightInches' | 'imageUrl'>;
@@ -22,24 +21,26 @@ export function ArtworkImage({
     setFailed(false);
   }, [artwork.imageUrl]);
 
-  const fallbackSrc = useMemo(
-    () =>
-      generateProceduralArtworkDataUrl({
-        id: artwork.id,
-        title: artwork.title,
-        medium: artwork.medium,
-        widthInches: artwork.widthInches,
-        heightInches: artwork.heightInches,
-      }),
-    [artwork.id, artwork.title, artwork.medium, artwork.widthInches, artwork.heightInches]
-  );
-
-  const effectiveSrc = !artwork.imageUrl || failed ? fallbackSrc : artwork.imageUrl;
+  if (!artwork.imageUrl || failed) {
+    return (
+      <div
+        role="img"
+        aria-label={alt ?? `${artwork.title} — artwork preview unavailable`}
+        style={{ aspectRatio: `${artwork.widthInches} / ${artwork.heightInches}` }}
+        className={`relative flex w-full max-w-full flex-col items-center justify-center border border-[#171717]/15 bg-[#ECE7DD] p-6 text-center ${className}`}
+      >
+        <p className="font-mono text-[10px] tracking-[0.18em] text-[#77716A] uppercase">
+          Artwork preview unavailable
+        </p>
+        <p className="mt-1 font-serif text-sm text-[#171717]/75">{artwork.title}</p>
+      </div>
+    );
+  }
 
   return (
     <div className={`relative inline-flex items-center justify-center overflow-hidden ${className}`}>
       <img
-        src={effectiveSrc}
+        src={artwork.imageUrl}
         alt={alt ?? `${artwork.title} — ${artwork.medium}`}
         loading="eager"
         decoding="sync"
