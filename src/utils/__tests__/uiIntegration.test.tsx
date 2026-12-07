@@ -904,4 +904,165 @@ describe('Artwork-First Portfolio & Optional Framing Studio Integration Tests', 
     expect(datalistHtml).not.toContain('Watercolor');
     expect(container.textContent).not.toContain('Oil on Canvas');
   });
+
+  it('supports gallery search, dynamic mediums, sorting, clear-all, and URL state restoration across reloads', async () => {
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    // Dynamic mediums exclude Oil and Watercolor
+    const tabsText = Array.from(container.querySelectorAll('[role="tab"]')).map((el) =>
+      el.textContent?.trim()
+    );
+    expect(tabsText).toContain('Acrylic');
+    expect(tabsText).toContain('Mixed Media');
+    expect(tabsText).toContain('Prints');
+    expect(tabsText).not.toContain('Oil');
+    expect(tabsText).not.toContain('Watercolor');
+
+    // Type search query + change medium + change sort
+    const searchInput = container.querySelector('input[aria-label="Search artworks"]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(searchInput, 'shivaji');
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(container.textContent).toContain('3 works');
+
+    const mixedTab = Array.from(container.querySelectorAll('[role="tab"]')).find(
+      (el) => el.textContent?.trim() === 'Mixed Media'
+    ) as HTMLButtonElement;
+    await act(async () => {
+      mixedTab.click();
+    });
+    expect(container.textContent).toContain('1 work');
+    expect(container.textContent).toContain('Chhatrapati Shivaji Maharaj (Ink & Saffron Study)');
+
+    const sortSelect = container.querySelector('select[aria-label="Sort artworks"]') as HTMLSelectElement;
+    await act(async () => {
+      sortSelect.value = 'price-desc';
+      sortSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(container.textContent).toContain('Provisional artwork prices are studio estimates');
+
+    // Wait >150ms so debounced q param writes to URL, then simulate page reload
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 180));
+    });
+    const savedSearchUrl = `${window.location.pathname}${window.location.search}`;
+    expect(savedSearchUrl).toContain('q=shivaji');
+    expect(savedSearchUrl).toContain('medium=Mixed+Media');
+    expect(savedSearchUrl).toContain('sort=price-desc');
+
+    await act(async () => {
+      root.unmount();
+    });
+    window.history.pushState({}, '', savedSearchUrl);
+    root = createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+    expect((container.querySelector('input[aria-label="Search artworks"]') as HTMLInputElement).value).toBe(
+      'shivaji'
+    );
+    expect(container.textContent).toContain('1 work');
+
+    // Clear all filters restores full 13-work gallery
+    const clearAllBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Clear All Filters'
+    ) as HTMLButtonElement;
+    await act(async () => {
+      clearAllBtn.click();
+    });
+    expect(container.textContent).toContain('13 works');
+  });
+
+  it('renders Previous/Next artwork navigation and More from the Exhibition excluding current work', async () => {
+    // First artwork -> shows "First Exhibition Plate" and "Next: ..."
+    window.history.pushState({}, '', '/artwork/chhatrapati-shivaji-maharaj');
+    await act(async () => {
+      root.render(<App />);
+    });
+    expect(container.textContent).toContain('First Exhibition Plate');
+    expect(container.textContent).toContain('Plate 01 of 13');
+    expect(container.textContent).toContain('Next: Shri Vitthal (Pandharpur Devotional Study)');
+    expect(container.textContent).toContain('More from the Exhibition');
+
+    // Related cards section must NOT link back to the current artwork
+    const relatedSection = container.querySelector('section[aria-labelledby="more-exhibition-heading"]')!;
+    const relatedHrefs = Array.from(relatedSection.querySelectorAll('a')).map((a) =>
+      a.getAttribute('href')
+    );
+    expect(relatedHrefs).not.toContain('/artwork/chhatrapati-shivaji-maharaj');
+
+    // Middle artwork -> both Previous and Next present; Last artwork -> "Final Exhibition Plate"
+    await act(async () => {
+      root.unmount();
+    });
+    window.history.pushState({}, '', '/artwork/portrait-study-eyewear-graphite');
+    root = createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+    expect(container.textContent).toContain('Plate 13 of 13');
+    expect(container.textContent).toContain('Final Exhibition Plate');
+    expect(container.textContent).toContain('Previous: Portrait Study — Colored Pencil');
+  });
+
+  it('provides frame browsing counter, compact/expand preview toggle, and neutral shipping wording', async () => {
+    window.history.pushState({}, '', '/artwork/chhatrapati-shivaji-maharaj?customize=frame');
+    await act(async () => {
+      root.render(<App />);
+    });
+
+    // Initial unframed selection shows "1 of 8"
+    expect(container.textContent).toContain('1 of 8');
+
+    const oakBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Nordic Natural Oak')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      oakBtn.click();
+    });
+    expect(container.textContent).toContain('4 of 8');
+
+    // Mobile Expand / Compact preview toggle updates aria-pressed & height class
+    const expandBtn = container.querySelector(
+      'button[aria-label="Expand preview"]'
+    ) as HTMLButtonElement;
+    expect(expandBtn).not.toBeNull();
+    expect(expandBtn.getAttribute('aria-pressed')).toBe('false');
+    await act(async () => {
+      expandBtn.click();
+    });
+    const compactBtn = container.querySelector(
+      'button[aria-label="Compact preview"]'
+    ) as HTMLButtonElement;
+    expect(compactBtn).not.toBeNull();
+    expect(compactBtn.getAttribute('aria-pressed')).toBe('true');
+
+    // Neutral shipping & protective packaging wording without invented delivery claims
+    expect(container.textContent).toContain(
+      'Shipping, protective packaging, and delivery arrangements are confirmed directly during inquiry.'
+    );
+    expect(container.textContent).not.toContain('Free shipping');
+
+    // Open Inquiry Modal & verify shipping wording + Escape close restores body scroll
+    const inquireBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Inquire About Artwork')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      inquireBtn.click();
+    });
+    const dialog = container.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain(
+      'Shipping and protective packaging arrangements will be confirmed with the artist during inquiry.'
+    );
+    expect(document.body.style.overflow).toBe('hidden');
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.body.style.overflow).toBe('');
+  });
 });

@@ -287,17 +287,17 @@ export function FrameManager() {
             </label>
           </div>
 
-          <div className="flex justify-end gap-3 pt-2">
+          <div className="flex flex-wrap justify-end gap-3 pt-2">
             <button
               type="button"
               onClick={() => setFormOpen(false)}
-              className="border border-[#E7E3DC] px-4 py-2 text-xs uppercase"
+              className="min-h-[40px] border border-[#E7E3DC] px-4 py-2 text-xs uppercase"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="bg-[#18181B] px-5 py-2 text-xs font-medium tracking-[0.14em] text-[#FAF9F6] uppercase hover:bg-[#B08D57]"
+              className="min-h-[40px] bg-[#18181B] px-5 py-2 text-xs font-medium tracking-[0.14em] text-[#FAF9F6] uppercase hover:bg-[#B08D57]"
             >
               {editingId ? 'Save Frame' : 'Create Frame'}
             </button>
@@ -333,11 +333,11 @@ export function FrameManager() {
               </div>
             </div>
 
-            <div className="mt-4 flex justify-end gap-2 border-t border-[#E7E3DC] pt-3">
+            <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-[#E7E3DC] pt-3">
               <button
                 type="button"
                 onClick={() => openEdit(frame)}
-                className="inline-flex items-center gap-1 border border-[#E7E3DC] px-3 py-1.5 text-xs hover:border-[#18181B]"
+                className="inline-flex min-h-[38px] items-center gap-1 border border-[#E7E3DC] px-3 py-1.5 text-xs hover:border-[#18181B]"
               >
                 <Pencil className="h-3 w-3" />
                 Edit
@@ -345,7 +345,7 @@ export function FrameManager() {
               <button
                 type="button"
                 onClick={() => handleDelete(frame.id, frame.name)}
-                className="inline-flex items-center gap-1 border border-red-200 px-3 py-1.5 text-xs text-red-700 hover:bg-red-50"
+                className="inline-flex min-h-[38px] items-center gap-1 border border-red-200 px-3 py-1.5 text-xs text-red-700 hover:bg-red-50"
               >
                 <Trash2 className="h-3 w-3" />
                 Delete

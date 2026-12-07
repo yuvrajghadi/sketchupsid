@@ -2,11 +2,13 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  ArrowRight,
   Box,
   Eye,
   Home,
   Maximize2,
   MessageCircle,
+  Minimize2,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -52,18 +54,69 @@ export function ArtworkDetailPage() {
   const { settings } = useArtistSettings();
 
   const artwork = useMemo(() => (slug ? artworkService.getBySlug(slug) : null), [slug]);
+  const allArtworks = useMemo(() => artworkService.list(), []);
   const frames = useMemo(() => frameService.list(), []);
+
+  const { prevArtwork, nextArtwork, currentPosition, relatedArtworks } = useMemo(() => {
+    if (!artwork) {
+      return { prevArtwork: null, nextArtwork: null, currentPosition: -1, relatedArtworks: [] };
+    }
+    const idx = allArtworks.findIndex((item) => item.id === artwork.id);
+    const prev = idx > 0 ? allArtworks[idx - 1] : null;
+    const next = idx >= 0 && idx < allArtworks.length - 1 ? allArtworks[idx + 1] : null;
+
+    const candidates = allArtworks.filter((item) => item.id !== artwork.id);
+    const sameCategoryOrMedium = candidates.filter(
+      (item) =>
+        (artwork.category && item.category === artwork.category) ||
+        item.medium === artwork.medium
+    );
+    const others = candidates.filter((item) => !sameCategoryOrMedium.includes(item));
+    const related = [...sameCategoryOrMedium, ...others].slice(0, 3);
+
+    return {
+      prevArtwork: prev,
+      nextArtwork: next,
+      currentPosition: idx,
+      relatedArtworks: related,
+    };
+  }, [artwork, allArtworks]);
 
   const isFramingStudioOpen = searchParams.get('customize') === 'frame';
   const [inquiryOpen, setInquiryOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [mobilePreviewExpanded, setMobilePreviewExpanded] = useState(false);
+  const [quotationInView, setQuotationInView] = useState(false);
+  const quotationRef = useRef<HTMLDivElement | null>(null);
   const lightboxTriggerRef = useRef<HTMLButtonElement | null>(null);
   const lightboxCloseRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     setInquiryOpen(false);
     setLightboxOpen(false);
+    setMobilePreviewExpanded(false);
   }, [artwork?.id]);
+
+  // Hide mobile fixed bottom valuation bar when the full QuotationPanel CTA is already in view
+  useEffect(() => {
+    if (!isFramingStudioOpen) {
+      setQuotationInView(false);
+      return;
+    }
+    const target = quotationRef.current;
+    if (!target || typeof IntersectionObserver === 'undefined') {
+      setQuotationInView(false);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setQuotationInView(entries.some((entry) => entry.isIntersecting));
+      },
+      { threshold: 0.1 }
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [isFramingStudioOpen, artwork?.id]);
 
   // Accessible Escape key, scroll-lock, and focus restoration for Fullscreen Lightbox
   useEffect(() => {
@@ -323,7 +376,7 @@ export function ArtworkDetailPage() {
 
   return (
     <>
-      <div className="gallery-fade-in mx-auto max-w-[1400px] overflow-x-hidden px-5 pt-6 pb-24 sm:px-8 lg:px-12 lg:py-10">
+      <div className="gallery-fade-in mx-auto max-w-[1400px] overflow-x-clip px-5 pt-6 pb-28 sm:px-8 lg:px-12 lg:py-10">
       {/* Top Exhibition Index Bar */}
       <div className="mb-8 flex flex-wrap items-center justify-between gap-3 border-b border-[#171717]/15 pb-4">
         {isFramingStudioOpen ? (
@@ -360,7 +413,8 @@ export function ArtworkDetailPage() {
       {/* VIEW 1: CURATED EXHIBITION ROOM (ARTWORK DETAIL)                    */}
       {/* =================================================================== */}
       {!isFramingStudioOpen ? (
-        <div className="grid gap-12 lg:grid-cols-12 lg:items-start lg:gap-16">
+        <>
+          <div className="grid gap-12 lg:grid-cols-12 lg:items-start lg:gap-16">
           {/* Monumental Unframed Painting Presentation */}
           <div className="min-w-0 lg:col-span-7">
             <div className="relative bg-[#E8DFD0] pt-10 px-6 pb-7 sm:p-12 lg:p-16">
@@ -598,16 +652,125 @@ export function ArtworkDetailPage() {
             </div>
           </div>
         </div>
+
+        {/* Previous / Next Artwork Navigation */}
+        {(prevArtwork || nextArtwork) && (
+          <nav
+            aria-label="Artwork archive navigation"
+            className="mt-16 grid gap-4 border-y border-[#171717]/20 py-5 sm:grid-cols-3 sm:items-center"
+          >
+            <div className="min-w-0">
+              {prevArtwork ? (
+                <Link
+                  to={`/artwork/${prevArtwork.slug}`}
+                  className="group inline-flex max-w-full items-center gap-2 font-mono text-[11px] tracking-[0.14em] text-[#171717] uppercase transition-colors hover:text-[#E34832]"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5 shrink-0 transition-transform group-hover:-translate-x-0.5" />
+                  <span className="truncate">Previous: {prevArtwork.title}</span>
+                </Link>
+              ) : (
+                <span className="font-mono text-[10px] tracking-[0.16em] text-[#A7A19A] uppercase">
+                  First Exhibition Plate
+                </span>
+              )}
+            </div>
+
+            <div className="text-left font-mono text-[10px] tracking-[0.2em] text-[#A7A19A] uppercase sm:text-center">
+              Plate {String(Math.max(1, currentPosition + 1)).padStart(2, '0')} of{' '}
+              {String(allArtworks.length).padStart(2, '0')}
+            </div>
+
+            <div className="min-w-0 sm:text-right">
+              {nextArtwork ? (
+                <Link
+                  to={`/artwork/${nextArtwork.slug}`}
+                  className="group inline-flex max-w-full items-center gap-2 font-mono text-[11px] tracking-[0.14em] text-[#171717] uppercase transition-colors hover:text-[#244FDC]"
+                >
+                  <span className="truncate">Next: {nextArtwork.title}</span>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                </Link>
+              ) : (
+                <span className="font-mono text-[10px] tracking-[0.16em] text-[#A7A19A] uppercase">
+                  Final Exhibition Plate
+                </span>
+              )}
+            </div>
+          </nav>
+        )}
+
+        {/* More from the Exhibition */}
+        {relatedArtworks.length > 0 && (
+          <section
+            aria-labelledby="more-exhibition-heading"
+            className="mt-16"
+          >
+            <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="font-mono text-[10px] tracking-[0.24em] text-[#244FDC] uppercase">
+                  Exhibition Archive
+                </p>
+                <h2
+                  id="more-exhibition-heading"
+                  className="font-serif mt-1 text-3xl font-light text-[#171717] sm:text-4xl"
+                >
+                  More from the Exhibition
+                </h2>
+              </div>
+              <Link
+                to="/#collection"
+                className="font-mono text-[11px] tracking-[0.18em] text-[#171717] uppercase underline decoration-[#E34832] decoration-2 underline-offset-4 hover:text-[#E34832]"
+              >
+                Full Collection →
+              </Link>
+            </div>
+
+            <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-3">
+              {relatedArtworks.map((rel) => (
+                <article key={rel.id} className="group flex flex-col">
+                  <Link
+                    to={`/artwork/${rel.slug}`}
+                    className="flex aspect-[4/5] items-center justify-center overflow-hidden bg-[#E8DFD0] p-6 transition-colors duration-300 group-hover:bg-[#E1D6C4]"
+                  >
+                    <ArtworkImage
+                      artwork={rel}
+                      className="max-h-full w-auto max-w-full shadow-[0_18px_40px_rgba(23,23,23,0.14)] transition-transform duration-500 group-hover:scale-[1.02]"
+                    />
+                  </Link>
+                  <div className="mt-3.5 border-t border-[#171717]/15 pt-3">
+                    <p className="font-mono text-[10px] tracking-[0.16em] text-[#A7A19A] uppercase">
+                      {rel.medium} · {rel.year}
+                    </p>
+                    <h3 className="font-serif mt-1 text-2xl font-light text-[#171717]">
+                      <Link
+                        to={`/artwork/${rel.slug}`}
+                        className="transition-colors hover:text-[#244FDC]"
+                      >
+                        {rel.title}
+                      </Link>
+                    </h3>
+                    <Link
+                      to={`/artwork/${rel.slug}`}
+                      className="mt-2 inline-flex items-center gap-1 font-mono text-[10px] tracking-[0.16em] text-[#171717] uppercase underline decoration-[#171717]/30 underline-offset-4 hover:text-[#E34832]"
+                    >
+                      View Artwork →
+                    </Link>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+        </>
       ) : (
         /* ================================================================= */
         /* VIEW 2: SPECIALIST CONSERVATION & FRAMING ATELIER                 */
         /* ================================================================= */
-        <div id="framing-studio" className="grid gap-10 lg:grid-cols-12 lg:items-start lg:gap-12">
-          {/* LEFT STAGE: PREVIEW */}
-          <div className="min-w-0 space-y-4 lg:sticky lg:top-24 lg:col-span-7">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#171717]/15 pb-3">
+        <div id="framing-studio" className="grid gap-8 lg:grid-cols-12 lg:items-start lg:gap-12">
+          {/* LEFT STAGE: PREVIEW (compact & sticky on mobile, full tall sticky on desktop) */}
+          <div className="sticky top-20 z-20 -mx-5 min-w-0 space-y-2.5 border-b border-[#171717]/15 bg-[#F4EBDD]/96 px-5 pt-2 pb-3 backdrop-blur-sm sm:-mx-8 sm:space-y-3 sm:px-8 lg:sticky lg:top-24 lg:z-auto lg:mx-0 lg:col-span-7 lg:space-y-4 lg:border-b-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#171717]/15 pb-2.5 sm:gap-3 sm:pb-3">
               <div
-                className="flex items-center gap-6"
+                className="flex items-center gap-4 sm:gap-6"
                 role="tablist"
                 aria-label="Preview viewing mode"
               >
@@ -616,7 +779,7 @@ export function ArtworkDetailPage() {
                   role="tab"
                   aria-selected={previewMode === '2d'}
                   onClick={() => handlePreviewModeChange('2d')}
-                  className={`relative inline-flex items-center gap-1.5 py-1.5 font-mono text-[11px] tracking-[0.18em] uppercase transition-colors ${
+                  className={`relative inline-flex min-h-[36px] items-center gap-1.5 py-1.5 font-mono text-[10px] tracking-[0.15em] uppercase transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#244FDC] sm:text-[11px] sm:tracking-[0.18em] ${
                     previewMode === '2d'
                       ? 'font-medium text-[#171717] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#244FDC]'
                       : 'text-[#171717]/60 hover:text-[#171717]'
@@ -630,7 +793,7 @@ export function ArtworkDetailPage() {
                   role="tab"
                   aria-selected={previewMode === '3d'}
                   onClick={() => handlePreviewModeChange('3d')}
-                  className={`relative inline-flex items-center gap-1.5 py-1.5 font-mono text-[11px] tracking-[0.18em] uppercase transition-colors ${
+                  className={`relative inline-flex min-h-[36px] items-center gap-1.5 py-1.5 font-mono text-[10px] tracking-[0.15em] uppercase transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#244FDC] sm:text-[11px] sm:tracking-[0.18em] ${
                     previewMode === '3d'
                       ? 'font-medium text-[#171717] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#244FDC]'
                       : 'text-[#171717]/60 hover:text-[#171717]'
@@ -644,7 +807,7 @@ export function ArtworkDetailPage() {
                   role="tab"
                   aria-selected={previewMode === 'room'}
                   onClick={() => handlePreviewModeChange('room')}
-                  className={`relative inline-flex items-center gap-1.5 py-1.5 font-mono text-[11px] tracking-[0.18em] uppercase transition-colors ${
+                  className={`relative inline-flex min-h-[36px] items-center gap-1.5 py-1.5 font-mono text-[10px] tracking-[0.15em] uppercase transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#244FDC] sm:text-[11px] sm:tracking-[0.18em] ${
                     previewMode === 'room'
                       ? 'font-medium text-[#171717] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#244FDC]'
                       : 'text-[#171717]/60 hover:text-[#171717]'
@@ -655,12 +818,33 @@ export function ArtworkDetailPage() {
                 </button>
               </div>
 
-              <span className="font-mono text-[11px] text-[#171717]/70">
-                OUTER:{' '}
-                <strong className="font-medium text-[#171717]">
-                  {formatDimensions(breakdown.outerWidthInches, breakdown.outerHeightInches)}
-                </strong>
-              </span>
+              <div className="flex items-center gap-3">
+                <span className="font-mono text-[10px] text-[#171717]/70 sm:text-[11px]">
+                  OUTER:{' '}
+                  <strong className="font-medium text-[#171717]">
+                    {formatDimensions(breakdown.outerWidthInches, breakdown.outerHeightInches)}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMobilePreviewExpanded((prev) => !prev)}
+                  aria-label={mobilePreviewExpanded ? 'Compact preview' : 'Expand preview'}
+                  aria-pressed={mobilePreviewExpanded}
+                  className="inline-flex min-h-[32px] items-center gap-1 border border-[#171717]/20 bg-white/80 px-2 py-1 font-mono text-[10px] tracking-[0.1em] text-[#171717] uppercase focus:outline-none focus-visible:ring-2 focus-visible:ring-[#244FDC] lg:hidden"
+                >
+                  {mobilePreviewExpanded ? (
+                    <>
+                      <Minimize2 className="h-3 w-3" />
+                      Compact
+                    </>
+                  ) : (
+                    <>
+                      <Maximize2 className="h-3 w-3" />
+                      Expand
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
 
             {previewMode === '2d' && (
@@ -672,13 +856,24 @@ export function ArtworkDetailPage() {
                 matboardWidth={matboardWidth}
                 matboardColor={matboardColor}
                 glazingId={glazingId}
+                className={
+                  mobilePreviewExpanded
+                    ? 'h-[340px] sm:h-[420px] lg:h-[540px]'
+                    : 'h-[205px] sm:h-[290px] lg:h-[540px]'
+                }
               />
             )}
 
             {previewMode === '3d' && (
               <Suspense
                 fallback={
-                  <div className="flex h-[340px] items-center justify-center border border-[#171717]/15 bg-[#E8DFD0] font-mono text-[11px] tracking-[0.2em] text-[#171717]/60 uppercase sm:h-[460px] lg:h-[540px]">
+                  <div
+                    className={`flex items-center justify-center border border-[#171717]/15 bg-[#E8DFD0] font-mono text-[11px] tracking-[0.2em] text-[#171717]/60 uppercase ${
+                      mobilePreviewExpanded
+                        ? 'h-[340px] sm:h-[420px] lg:h-[540px]'
+                        : 'h-[205px] sm:h-[290px] lg:h-[540px]'
+                    }`}
+                  >
                     Preparing 3D Profile Inspection...
                   </div>
                 }
@@ -691,6 +886,11 @@ export function ArtworkDetailPage() {
                   matboardWidth={matboardWidth}
                   matboardColor={matboardColor}
                   glazingId={glazingId}
+                  className={
+                    mobilePreviewExpanded
+                      ? 'h-[340px] sm:h-[420px] lg:h-[540px]'
+                      : 'h-[205px] sm:h-[290px] lg:h-[540px]'
+                  }
                 />
               </Suspense>
             )}
@@ -705,6 +905,11 @@ export function ArtworkDetailPage() {
                 matboardColor={matboardColor}
                 outerWidthInches={breakdown.outerWidthInches}
                 outerHeightInches={breakdown.outerHeightInches}
+                className={
+                  mobilePreviewExpanded
+                    ? 'h-[340px] sm:h-[420px] lg:h-[540px]'
+                    : 'h-[205px] sm:h-[290px] lg:h-[540px]'
+                }
               />
             )}
           </div>
@@ -779,22 +984,24 @@ export function ArtworkDetailPage() {
               onSelect={handleGlazingChange}
             />
 
-            <QuotationPanel
-              artwork={artwork}
-              selectedFrame={selectedFrame}
-              matboardWidth={matboardWidth}
-              glazingLabel={glazingOption.label}
-              selectedPrintLabel={selectedPrintOption?.label}
-              breakdown={breakdown}
-              onInquire={() => setInquiryOpen(true)}
-            />
+            <div ref={quotationRef}>
+              <QuotationPanel
+                artwork={artwork}
+                selectedFrame={selectedFrame}
+                matboardWidth={matboardWidth}
+                glazingLabel={glazingOption.label}
+                selectedPrintLabel={selectedPrintOption?.label}
+                breakdown={breakdown}
+                onInquire={() => setInquiryOpen(true)}
+              />
+            </div>
           </div>
         </div>
       )}
 
-      {/* Mobile Sticky Bottom Bar inside Framing Atelier */}
-      {isFramingStudioOpen && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#171717]/20 bg-[#F4EBDD]/95 px-5 py-3 backdrop-blur-sm lg:hidden">
+      {/* Mobile Sticky Bottom Bar inside Framing Atelier (hidden automatically when QuotationPanel is in view) */}
+      {isFramingStudioOpen && !quotationInView && !inquiryOpen && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#171717]/20 bg-[#F4EBDD]/96 px-5 py-3 shadow-[0_-8px_24px_rgba(23,23,23,0.08)] backdrop-blur-sm lg:hidden">
           <div className="mx-auto flex max-w-xl items-center justify-between gap-3">
             <div>
               <p className="font-mono text-[10px] tracking-[0.16em] text-[#171717]/70 uppercase">

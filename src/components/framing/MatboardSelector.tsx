@@ -60,11 +60,11 @@ export function MatboardSelector({
               disabled={disabled}
               onClick={() => onWidthChange(opt.value)}
               aria-pressed={active}
-              className={`border px-3 py-2 font-mono text-[11px] uppercase transition-colors ${
+              className={`min-h-[44px] border px-3 py-2.5 font-mono text-[11px] uppercase transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#244FDC] ${
                 disabled
-                  ? 'cursor-not-allowed border-[#171717]/15 bg-[#E8DFD0] text-[#A7A19A]'
+                  ? 'cursor-not-allowed border-[#171717]/15 bg-[#E8DFD0] text-[#77716A]'
                   : active
-                    ? 'border-[#171717] bg-[#171717] text-[#F4EBDD]'
+                    ? 'border-[#171717] bg-[#171717] font-medium text-[#F4EBDD]'
                     : 'border-[#171717]/20 bg-[#F4EBDD]/60 text-[#171717] hover:border-[#244FDC]'
               }`}
             >
@@ -87,10 +87,10 @@ export function MatboardSelector({
                 type="button"
                 onClick={() => onColorChange(color.id)}
                 aria-pressed={active}
-                className={`inline-flex items-center gap-2 border px-3 py-1.5 text-xs transition-colors ${
+                className={`inline-flex min-h-[44px] items-center gap-2 border px-3.5 py-2 text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#244FDC] ${
                   active
-                    ? 'border-[#171717] bg-white font-medium text-[#171717]'
-                    : 'border-[#171717]/20 bg-[#F4EBDD]/60 text-[#171717]/75 hover:border-[#244FDC]'
+                    ? 'border-[#171717] bg-white font-medium text-[#171717] ring-1 ring-[#171717]'
+                    : 'border-[#171717]/20 bg-[#F4EBDD]/60 text-[#171717]/80 hover:border-[#244FDC]'
                 }`}
               >
                 <span

@@ -125,12 +125,16 @@ export function QuotationPanel({
             {formatINR(breakdown.framingSubtotalINR)}
           </p>
         )}
+        <p className="mt-2 font-mono text-[10px] leading-relaxed text-[#77716A]">
+          Shipping, protective packaging, and delivery arrangements are confirmed directly during
+          inquiry.
+        </p>
       </div>
 
       <button
         type="button"
         onClick={onInquire}
-        className="flex w-full items-center justify-center gap-2 bg-[#171717] px-6 py-4 font-mono text-[11px] font-medium tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#E34832]"
+        className="flex min-h-[48px] w-full items-center justify-center gap-2 bg-[#171717] px-6 py-4 font-mono text-[11px] font-medium tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#E34832] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#244FDC]"
       >
         {isSold ? (
           <>

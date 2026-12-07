@@ -78,7 +78,56 @@ export function LeadsManager() {
           Commission page will appear here.
         </div>
       ) : (
-        <div className="overflow-x-auto border border-[#E7E3DC] bg-white">
+        <>
+          {/* Mobile Card Stack (< md) */}
+          <div className="space-y-3 md:hidden">
+            {leads.map((lead) => (
+              <div key={lead.id} className="space-y-3 border border-[#E7E3DC] bg-white p-4 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-medium text-[#18181B]">{lead.customerName}</p>
+                    <p className="text-[#77716A]">{lead.phone}</p>
+                  </div>
+                  <span
+                    className={`shrink-0 border px-2 py-0.5 text-[10px] tracking-[0.12em] uppercase ${
+                      lead.status === 'contacted'
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                        : 'border-[#B08D57]/50 bg-[#FAF9F6] text-[#8C6D3F]'
+                    }`}
+                  >
+                    {lead.status}
+                  </span>
+                </div>
+                <div className="border-t border-[#E7E3DC] pt-2">
+                  <p className="font-medium text-[#18181B]">{lead.artworkTitle}</p>
+                  <p className="text-[#77716A]">
+                    {lead.selectedFrameName} · {formatINR(lead.totalPriceINR)}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => handleStatusToggle(lead)}
+                    className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1 border border-[#E7E3DC] px-3 py-1.5 text-[11px] hover:border-[#18181B]"
+                  >
+                    <Check className="h-3 w-3" />
+                    {lead.status === 'new' ? 'Mark Contacted' : 'Mark New'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedLead(lead)}
+                    className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1 border border-[#E7E3DC] px-3 py-1.5 text-[11px] hover:border-[#18181B]"
+                  >
+                    <Eye className="h-3 w-3" />
+                    Details
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop & Tablet Table (>= md) */}
+          <div className="hidden overflow-x-auto border border-[#E7E3DC] bg-white md:block">
           <table className="w-full min-w-[760px] text-left text-xs">
             <thead className="border-b border-[#E7E3DC] bg-[#FAF9F6] text-[11px] tracking-[0.14em] text-[#77716A] uppercase">
               <tr>
@@ -154,16 +203,21 @@ export function LeadsManager() {
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       {/* Lead Detail Modal */}
       {selectedLead && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
+          onClick={() => setSelectedLead(null)}
         >
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto border border-[#E7E3DC] bg-white p-6">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90dvh] w-full max-w-lg overflow-y-auto overscroll-contain border border-[#E7E3DC] bg-white p-5 sm:p-6"
+          >
             <div className="flex items-start justify-between border-b border-[#E7E3DC] pb-3">
               <div>
                 <p className="text-[11px] tracking-[0.16em] text-[#B08D57] uppercase">
@@ -176,7 +230,8 @@ export function LeadsManager() {
               <button
                 type="button"
                 onClick={() => setSelectedLead(null)}
-                className="p-1 text-[#77716A] hover:text-[#18181B]"
+                aria-label="Close lead details"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center p-1 text-[#77716A] hover:text-[#18181B]"
               >
                 <X className="h-4 w-4" />
               </button>

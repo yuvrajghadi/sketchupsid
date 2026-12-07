@@ -19,6 +19,7 @@ interface Frame3DViewerProps {
   matboardWidth: MatboardWidthInches;
   matboardColor: MatboardColorId;
   glazingId: GlazingOptionId;
+  className?: string;
 }
 
 type TextureLoadStatus = 'loading' | 'loaded' | 'error';
@@ -421,7 +422,11 @@ export function Frame3DViewer(props: Frame3DViewerProps) {
   );
 
   return (
-    <div className="relative h-[340px] w-full touch-pan-y overflow-hidden border border-[#E7E3DC] bg-[#EFECE5] sm:h-[480px] lg:h-[540px]">
+    <div
+      className={`relative w-full overflow-hidden border border-[#E7E3DC] bg-[#EFECE5] ${
+        props.className || 'h-[220px] sm:h-[320px] lg:h-[540px]'
+      }`}
+    >
       <WebGLErrorBoundary>
         <Canvas
           shadows

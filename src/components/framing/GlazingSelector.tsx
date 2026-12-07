@@ -64,7 +64,8 @@ export function GlazingSelector({
               disabled={disabled}
               onClick={() => onSelect(option.id)}
               aria-pressed={active}
-              className={`flex w-full items-start justify-between gap-4 border px-4 py-3 text-left transition-colors ${
+              aria-label={`${option.label}, ${option.ratePerSqFtINR === 0 ? 'no additional charge' : `${formatINR(option.ratePerSqFtINR)} per square foot`}`}
+              className={`flex min-h-[56px] w-full items-start justify-between gap-4 border px-4 py-3.5 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#244FDC] ${
                 disabled
                   ? 'cursor-not-allowed border-[#171717]/15 bg-[#E8DFD0]'
                   : active
@@ -74,11 +75,11 @@ export function GlazingSelector({
             >
               <div>
                 <p className="text-xs font-medium text-[#171717]">{option.label}</p>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-[#171717]/65">
+                <p className="mt-1 text-xs leading-relaxed text-[#171717]/75">
                   {option.description}
                 </p>
               </div>
-              <span className="shrink-0 font-mono text-xs text-[#171717]">
+              <span className="shrink-0 font-mono text-xs font-medium text-[#171717]">
                 {option.ratePerSqFtINR === 0 ? '₹0' : `${formatINR(option.ratePerSqFtINR)}/sq.ft`}
               </span>
             </button>

@@ -17,6 +17,7 @@ interface GalleryRoomProps {
   matboardColor: MatboardColorId;
   outerWidthInches: number;
   outerHeightInches: number;
+  className?: string;
 }
 
 // Reference architectural interior: 144" (12 ft) wide wall, 84" (7 ft) wide minimalist sofa
@@ -33,6 +34,7 @@ export function GalleryRoom({
   matboardColor,
   outerWidthInches,
   outerHeightInches,
+  className = '',
 }: GalleryRoomProps) {
   const isFloater = Boolean(frame?.isFloater);
   const effectiveMat = frame && !isFloater ? matboardWidth : 0;
@@ -60,7 +62,11 @@ export function GalleryRoom({
   const sofaWidthPercent = (SOFA_WIDTH_INCHES / WALL_WIDTH_INCHES) * 100;
 
   return (
-    <div className="relative flex h-[340px] w-full flex-col justify-between overflow-hidden border border-[#E7E3DC] bg-[#EAE5DC] sm:h-[480px] lg:h-[540px]">
+    <div
+      className={`relative flex w-full flex-col justify-between overflow-hidden border border-[#E7E3DC] bg-[#EAE5DC] ${
+        className || 'h-[220px] sm:h-[320px] lg:h-[540px]'
+      }`}
+    >
       {/* Subtle overhead museum wall-wash light */}
       <div
         aria-hidden="true"
@@ -148,7 +154,7 @@ export function GalleryRoom({
       />
 
       {/* Scale legend */}
-      <div className="absolute bottom-2.5 left-3 z-20 border border-[#E7E3DC] bg-[#FAF9F6]/92 px-3 py-1 text-[11px] text-[#77716A]">
+      <div className="absolute bottom-2 left-2 z-20 max-w-[calc(100%-1rem)] truncate border border-[#E7E3DC] bg-[#FAF9F6]/92 px-2.5 py-1 text-[10px] text-[#77716A] sm:bottom-2.5 sm:left-3 sm:px-3 sm:text-[11px]">
         True Scale · Sofa: 7 ft wide · Framed Outer:{' '}
         <span className="font-medium text-[#18181B]">
           {formatDimensions(outerWidthInches, outerHeightInches)}

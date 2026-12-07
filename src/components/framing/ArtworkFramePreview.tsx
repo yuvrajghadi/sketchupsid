@@ -531,7 +531,9 @@ export function ArtworkFramePreview({
   return (
     <div
       ref={containerRef}
-      className={`relative h-[340px] w-full min-w-0 max-w-full overflow-hidden border border-[#E7E3DC] bg-[#F2EEE6] sm:h-[460px] lg:h-[540px] ${className}`}
+      className={`relative w-full min-w-0 max-w-full overflow-hidden border border-[#E7E3DC] bg-[#F2EEE6] ${
+        className || 'h-[220px] sm:h-[320px] lg:h-[540px]'
+      }`}
     >
       <canvas
         ref={canvasRef}

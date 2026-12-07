@@ -106,6 +106,26 @@ export function InquiryModal({
     wasOpenRef.current = isOpen;
   }, [isOpen]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSavedLead(null);
+        setWaUrl(null);
+        setError('');
+        setNotes('');
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const isSold = artwork.status === 'sold';
@@ -174,18 +194,22 @@ export function InquiryModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#171717]/65 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#171717]/65 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="inquiry-modal-title"
+      onClick={handleClose}
     >
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto border border-[#171717] bg-[#F4EBDD] p-6 shadow-2xl sm:p-7">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain border-t border-[#171717] bg-[#F4EBDD] p-5 pb-8 shadow-2xl sm:max-h-[90vh] sm:border sm:p-7"
+      >
         <div className="flex items-start justify-between gap-4 border-b border-[#171717]/20 pb-4">
-          <div>
+          <div className="min-w-0">
             <p className="font-mono text-[10px] tracking-[0.2em] text-[#E34832] uppercase">
               {isSold ? 'Commission / Print Inquiry' : 'Artwork Acquisition Inquiry'}
             </p>
-            <h2 id="inquiry-modal-title" className="font-serif mt-1 text-3xl text-[#171717]">
+            <h2 id="inquiry-modal-title" className="font-serif mt-1 text-2xl text-[#171717] sm:text-3xl">
               {artwork.title}
             </h2>
           </div>
@@ -193,7 +217,7 @@ export function InquiryModal({
             type="button"
             onClick={handleClose}
             aria-label="Close inquiry modal"
-            className="border border-[#171717]/25 bg-[#F4EBDD] p-1.5 text-[#171717] hover:border-[#171717]"
+            className="min-h-[40px] min-w-[40px] shrink-0 flex items-center justify-center border border-[#171717]/25 bg-[#F4EBDD] p-1.5 text-[#171717] hover:border-[#171717] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#244FDC]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -279,6 +303,10 @@ export function InquiryModal({
               {formatINR(breakdown.totalPriceINR)}
             </span>
           </div>
+          <p className="pt-1 font-mono text-[10px] leading-relaxed text-[#77716A]">
+            Shipping and protective packaging arrangements will be confirmed with the artist during
+            inquiry.
+          </p>
         </div>
 
         {savedLead ? (

@@ -50,15 +50,19 @@ export function AdminPage() {
           <h1 className="font-serif mt-1 text-3xl text-[#171717]">Artist Admin Dashboard</h1>
         </div>
 
-        <nav className="swatch-scroll flex gap-2 overflow-x-auto" aria-label="Admin sections">
+        <nav
+          className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap"
+          aria-label="Admin sections"
+        >
           {TABS.map((tab) => {
             const active = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
+                aria-current={active ? 'page' : undefined}
                 onClick={() => setActiveTab(tab.id)}
-                className={`shrink-0 border px-4 py-2 font-mono text-xs font-medium tracking-[0.12em] uppercase transition-colors ${
+                className={`min-h-[42px] border px-3.5 py-2 text-center font-mono text-[11px] font-medium tracking-[0.12em] uppercase transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#244FDC] sm:px-4 sm:text-xs ${
                   active
                     ? 'border-[#171717] bg-[#171717] text-[#F4EBDD]'
                     : 'border-[#171717]/20 bg-white text-[#171717]/70 hover:border-[#171717] hover:text-[#171717]'

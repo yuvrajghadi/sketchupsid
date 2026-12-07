@@ -270,4 +270,86 @@ describe('Phase 1: Storage Repository & Persistence', () => {
     expect(migrated.location).toBe('Virar, Maharashtra, India');
     expect(migrated.whatsappNumber).toBe('+91 87932 42979');
   });
+
+  it('supports case-insensitive search combined with category, medium, and availability filters', () => {
+    // 1 & 3. Title search + case-insensitivity + whitespace trimming
+    const shivajiTitle = artworkService.list({ search: '  shivaji  ' });
+    expect(shivajiTitle.length).toBeGreaterThanOrEqual(3);
+    expect(shivajiTitle.every((a) => a.title.toLowerCase().includes('shivaji'))).toBe(true);
+
+    // 2. Description and subject terms
+    const cobaltMatch = artworkService.list({ search: 'COBALT-BLUE SCROLLWORK' });
+    expect(cobaltMatch.map((a) => a.id)).toContain('art-sketchupsid-shivaji');
+
+    // 4 & 5. Combined with category and availability filters
+    const combinedCat = artworkService.list({
+      search: 'shivaji',
+      category: 'Historical Portraits',
+      status: 'print_edition',
+    });
+    expect(combinedCat).toHaveLength(1);
+    expect(combinedCat[0].id).toBe('art-sketchupsid-rajmudra');
+  });
+
+  it('derives dynamic mediums solely from catalogue items and handles empty mediums safely', () => {
+    // 6. Mediums contain only actual catalogue mediums (no unconfirmed Oil/Watercolor)
+    const mediums = artworkService.getMediums();
+    expect(mediums).toContain('Acrylic on Canvas');
+    expect(mediums).toContain('Mixed Media');
+    expect(mediums).toContain('Fine Art Print');
+    expect(mediums).not.toContain('Oil on Canvas');
+    expect(mediums).not.toContain('Watercolor');
+
+    // 7. Empty / missing mediums do not crash getMediums or filtering
+    const emptyMed = saveArtwork({
+      ...SEED_ARTWORKS[0],
+      id: undefined,
+      title: 'Untitled Empty Medium Study',
+      slug: 'untitled-empty-medium',
+      medium: '' as never,
+      year: undefined as unknown as number,
+    });
+    expect(artworkService.getMediums()).not.toContain('');
+    expect(artworkService.list({ search: 'untitled empty medium' })).toHaveLength(1);
+    deleteArtwork(emptyMed.id);
+  });
+
+  it('sorts artworks safely without mutating the underlying collection', () => {
+    const baseline = artworkService.list();
+    const baselineOrder = baseline.map((a) => a.id);
+
+    // 12. Default curated order preserved
+    expect(artworkService.list({ sort: 'curated' }).map((a) => a.id)).toEqual(baselineOrder);
+
+    // 8. Price ascending
+    const asc = artworkService.list({ sort: 'price-asc' });
+    expect(asc[0].basePriceINR).toBeLessThanOrEqual(asc[asc.length - 1].basePriceINR);
+
+    // 9. Price descending
+    const desc = artworkService.list({ sort: 'price-desc' });
+    expect(desc[0].basePriceINR).toBeGreaterThanOrEqual(desc[desc.length - 1].basePriceINR);
+
+    // 10. Newest first (handles missing year cleanly at end without crashing)
+    const noYearArt = saveArtwork({
+      ...SEED_ARTWORKS[0],
+      id: undefined,
+      title: 'Undated Sketch',
+      slug: 'undated-sketch',
+      year: undefined as unknown as number,
+    });
+    const newest = artworkService.list({ sort: 'newest' });
+    expect(newest[0].year).toBeGreaterThanOrEqual(2025);
+    expect(newest[newest.length - 1].id).toBe(noYearArt.id);
+    deleteArtwork(noYearArt.id);
+
+    // 11. Available first: available -> print_edition -> sold
+    const availFirst = artworkService.list({ sort: 'available-first' });
+    const firstSoldIdx = availFirst.findIndex((a) => a.status === 'sold');
+    const lastAvailIdx = availFirst.map((a) => a.status).lastIndexOf('available');
+    expect(lastAvailIdx).toBeLessThan(firstSoldIdx);
+    expect(availFirst[availFirst.length - 1].status).toBe('sold');
+
+    // 13. Underlying repository order was NEVER mutated by sorting
+    expect(artworkService.list().map((a) => a.id)).toEqual(baselineOrder);
+  });
 });

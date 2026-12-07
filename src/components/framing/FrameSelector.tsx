@@ -66,27 +66,43 @@ export function FrameSelector({
   isStretchedCanvas,
   onSelect,
 }: FrameSelectorProps) {
+  const totalOptions = frames.length + 1;
+  const selectedIndex =
+    selectedFrameId === null
+      ? 0
+      : frames.findIndex((f) => f.id === selectedFrameId) + 1;
+  const displayIndex = selectedIndex >= 0 ? selectedIndex + 1 : 1;
+
   return (
     <section aria-labelledby="step-frame-heading" className="space-y-4">
-      <div className="flex items-baseline justify-between border-b border-[#171717]/15 pb-2">
-        <h2
-          id="step-frame-heading"
-          className="font-mono text-[10px] font-medium tracking-[0.22em] text-[#171717] uppercase"
-        >
-          01 · Moulding Profile
-        </h2>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#171717]/15 pb-2">
+        <div className="flex items-baseline gap-2.5">
+          <h2
+            id="step-frame-heading"
+            className="font-mono text-[10px] font-medium tracking-[0.22em] text-[#171717] uppercase"
+          >
+            01 · Moulding Profile
+          </h2>
+          <span
+            aria-label={`Selected option ${displayIndex} of ${totalOptions}`}
+            className="font-mono text-[10px] tracking-[0.14em] text-[#244FDC] uppercase"
+          >
+            {displayIndex} of {totalOptions}
+          </span>
+        </div>
         <span className="font-mono text-[10px] text-[#A7A19A] uppercase">
+          <span className="sm:hidden">Swipe · </span>
           {isStretchedCanvas ? 'Canvas & Gallery' : 'Works on Paper'}
         </span>
       </div>
 
-      <div className="swatch-scroll flex gap-3 overflow-x-auto pb-2 sm:grid sm:grid-cols-2 sm:gap-2.5 sm:overflow-visible sm:pb-0">
+      <div className="swatch-scroll flex touch-pan-x snap-x snap-mandatory gap-3 overflow-x-auto pb-2.5 sm:grid sm:grid-cols-2 sm:gap-2.5 sm:overflow-visible sm:pb-0">
         {/* No Frame Option */}
         <button
           type="button"
           onClick={() => onSelect(null)}
           aria-pressed={selectedFrameId === null}
-          className={`flex min-w-[215px] shrink-0 items-center gap-3.5 border px-3.5 py-3 text-left transition-colors sm:min-w-0 ${
+          className={`flex min-h-[76px] w-[220px] shrink-0 snap-start items-center gap-3.5 border px-3.5 py-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#244FDC] sm:w-auto sm:min-w-0 ${
             selectedFrameId === null
               ? 'border-[#171717] bg-[#F4EBDD] ring-1 ring-[#171717]'
               : 'border-[#171717]/15 bg-[#F4EBDD]/60 hover:border-[#244FDC]'
@@ -123,9 +139,9 @@ export function FrameSelector({
                   ? 'Canvas floater frames require a stretched canvas artwork'
                   : frame.description
               }
-              className={`flex min-w-[235px] shrink-0 items-center gap-3.5 border px-3.5 py-3 text-left transition-colors sm:min-w-0 ${
+              className={`flex min-h-[76px] w-[236px] shrink-0 snap-start items-center gap-3.5 border px-3.5 py-3 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#244FDC] sm:w-auto sm:min-w-0 ${
                 isIncompatibleFloater
-                  ? 'cursor-not-allowed border-[#171717]/10 bg-[#E8DFD0]/50 opacity-45'
+                  ? 'cursor-not-allowed border-dashed border-[#171717]/20 bg-[#E8DFD0]/55 opacity-55'
                   : isSelected
                     ? 'border-[#171717] bg-white ring-1 ring-[#171717]'
                     : 'border-[#171717]/15 bg-[#F4EBDD]/60 hover:border-[#244FDC]'

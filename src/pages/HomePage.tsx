@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ArrowDown, ArrowRight } from 'lucide-react';
-import { artworkService } from '../services/artworkService';
+import { artworkService, type ArtworkSortOption } from '../services/artworkService';
 import { journalService } from '../services/journalService';
 import { useArtistSettings } from '../hooks/useArtistSettings';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
@@ -24,12 +24,24 @@ function getEditorialLayout(index: number): { span: string; variant: 'wide' | 't
   return { span: 'md:col-span-6 md:mt-14 lg:col-span-5 lg:mt-20', variant: 'standard' };
 }
 
+const VALID_STATUSES = new Set<AvailabilityFilter>([
+  'All',
+  'available',
+  'sold',
+  'print_edition',
+]);
+const VALID_SORTS = new Set<ArtworkSortOption>([
+  'curated',
+  'price-asc',
+  'price-desc',
+  'newest',
+  'available-first',
+]);
+
 export function HomePage() {
   const { settings } = useArtistSettings();
   const location = useLocation();
-  const [selectedMedium, setSelectedMedium] = useState<MediumFilter>('All');
-  const [selectedAvailability, setSelectedAvailability] = useState<AvailabilityFilter>('All');
-  const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
     if (!location.hash) return;
@@ -42,7 +54,119 @@ export function HomePage() {
 
   const allArtworks = useMemo(() => artworkService.list(), []);
   const publishedJournalEntries = useMemo(() => journalService.listPublished(), []);
+  const mediums = useMemo(() => artworkService.getMediums(), []);
   const categories = useMemo(() => artworkService.getCategories(), []);
+
+  // Derive gallery filter/sort state cleanly from URL searchParams with safe fallback
+  const urlQuery = searchParams.get('q') ?? '';
+  const [searchInput, setSearchInput] = useState(urlQuery);
+  const searchInputRef = useRef(searchInput);
+  searchInputRef.current = searchInput;
+
+  useEffect(() => {
+    setSearchInput(urlQuery);
+  }, [urlQuery]);
+
+  const deferredSearch = useDeferredValue(searchInput);
+
+  const selectedMedium: MediumFilter = useMemo(() => {
+    const raw = searchParams.get('medium');
+    return raw && mediums.includes(raw) ? raw : 'All';
+  }, [searchParams, mediums]);
+
+  const selectedAvailability: AvailabilityFilter = useMemo(() => {
+    const raw = searchParams.get('status') as AvailabilityFilter | null;
+    return raw && VALID_STATUSES.has(raw) ? raw : 'All';
+  }, [searchParams]);
+
+  const selectedCategory: string = useMemo(() => {
+    const raw = searchParams.get('collection');
+    return raw && categories.includes(raw) ? raw : 'All';
+  }, [searchParams, categories]);
+
+  const sortBy: ArtworkSortOption = useMemo(() => {
+    const raw = searchParams.get('sort') as ArtworkSortOption | null;
+    return raw && VALID_SORTS.has(raw) ? raw : 'curated';
+  }, [searchParams]);
+
+  const updateGalleryParams = (mutate: (next: URLSearchParams) => void) => {
+    setSearchParams(
+      (prev) => {
+        const next =
+          typeof window !== 'undefined'
+            ? new URLSearchParams(window.location.search)
+            : new URLSearchParams(prev);
+        mutate(next);
+        return next;
+      },
+      { replace: true }
+    );
+  };
+
+  // Sync URL query param smoothly while typing (clear immediately when emptied)
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    const currentUrlQ = searchParams.get('q') ?? '';
+    if (trimmed === currentUrlQ) return;
+    const timer = window.setTimeout(
+      () => {
+        const latestTrimmed = searchInputRef.current.trim();
+        updateGalleryParams((next) => {
+          if (!latestTrimmed) next.delete('q');
+          else next.set('q', latestTrimmed);
+        });
+      },
+      trimmed === '' ? 0 : 120
+    );
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
+  const handleMediumChange = (medium: MediumFilter) => {
+    updateGalleryParams((next) => {
+      if (medium === 'All') next.delete('medium');
+      else next.set('medium', medium);
+    });
+  };
+
+  const handleAvailabilityChange = (status: AvailabilityFilter) => {
+    updateGalleryParams((next) => {
+      if (status === 'All') next.delete('status');
+      else next.set('status', status);
+    });
+  };
+
+  const handleCategoryChange = (category: string) => {
+    updateGalleryParams((next) => {
+      if (category === 'All') next.delete('collection');
+      else next.set('collection', category);
+    });
+  };
+
+  const handleSortChange = (sort: ArtworkSortOption) => {
+    updateGalleryParams((next) => {
+      if (sort === 'curated') next.delete('sort');
+      else next.set('sort', sort);
+    });
+  };
+
+  const handleClearAllFilters = () => {
+    setSearchInput('');
+    updateGalleryParams((next) => {
+      next.delete('q');
+      next.delete('medium');
+      next.delete('status');
+      next.delete('collection');
+      next.delete('sort');
+    });
+  };
+
+  const hasActiveFilters =
+    Boolean(searchInput.trim()) ||
+    selectedMedium !== 'All' ||
+    selectedAvailability !== 'All' ||
+    selectedCategory !== 'All' ||
+    sortBy !== 'curated';
+
   const heroArtwork = useMemo(
     () =>
       allArtworks.find((a) => a.featured && a.status === 'available') ??
@@ -54,11 +178,18 @@ export function HomePage() {
   const filteredArtworks = useMemo(
     () =>
       artworkService.list({
+        search: deferredSearch,
         medium: selectedMedium,
         status: selectedAvailability,
         category: selectedCategory,
+        sort: sortBy,
       }),
-    [selectedMedium, selectedAvailability, selectedCategory]
+    [deferredSearch, selectedMedium, selectedAvailability, selectedCategory, sortBy]
+  );
+
+  const hasProvisionalInResults = useMemo(
+    () => filteredArtworks.some((a) => Boolean(a.isProvisional)),
+    [filteredArtworks]
   );
 
   useDocumentMeta({
@@ -232,32 +363,47 @@ export function HomePage() {
         </div>
 
         <ArtworkFilters
+          searchQuery={searchInput}
+          onSearchChange={setSearchInput}
           selectedMedium={selectedMedium}
+          mediums={mediums}
           selectedAvailability={selectedAvailability}
           selectedCategory={selectedCategory}
           categories={categories}
-          onMediumChange={setSelectedMedium}
-          onAvailabilityChange={setSelectedAvailability}
-          onCategoryChange={setSelectedCategory}
+          sortBy={sortBy}
+          onSortChange={handleSortChange}
+          onMediumChange={handleMediumChange}
+          onAvailabilityChange={handleAvailabilityChange}
+          onCategoryChange={handleCategoryChange}
+          onClearAll={handleClearAllFilters}
+          hasActiveFilters={hasActiveFilters}
+          hasProvisionalPrices={hasProvisionalInResults}
           totalCount={filteredArtworks.length}
         />
 
         {filteredArtworks.length === 0 ? (
           <div className="py-20 text-center">
             <p className="font-serif text-3xl font-light text-[#171717]">
-              No works match the current selection.
+              No works match your current search or filter selection.
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedMedium('All');
-                setSelectedAvailability('All');
-                setSelectedCategory('All');
-              }}
-              className="mt-6 border-b-2 border-[#E34832] pb-1 font-mono text-[11px] tracking-[0.2em] uppercase transition-colors hover:text-[#E34832]"
-            >
-              Show All Works
-            </button>
+            <div className="mt-6 flex flex-wrap justify-center gap-6">
+              {searchInput.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setSearchInput('')}
+                  className="border-b-2 border-[#244FDC] pb-1 font-mono text-[11px] tracking-[0.2em] uppercase transition-colors hover:text-[#244FDC]"
+                >
+                  Clear Search
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleClearAllFilters}
+                className="border-b-2 border-[#E34832] pb-1 font-mono text-[11px] tracking-[0.2em] uppercase transition-colors hover:text-[#E34832]"
+              >
+                Show All Works
+              </button>
+            </div>
           </div>
         ) : (
           <div className="mt-14 space-y-16 md:grid md:grid-cols-12 md:items-start md:gap-x-10 md:gap-y-16 md:space-y-0">
