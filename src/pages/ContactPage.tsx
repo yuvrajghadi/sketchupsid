@@ -31,7 +31,7 @@ export function ContactPage() {
       <div className="mt-14 divide-y divide-[#171717]/15 border-y border-[#171717]">
         {waDigits.length >= 8 && (
           <div className="grid gap-3 py-7 sm:grid-cols-12 sm:items-baseline">
-            <span className="font-mono text-[10px] tracking-[0.22em] text-[#E34832] uppercase sm:col-span-4">
+            <span className="font-mono text-[10px] tracking-[0.22em] text-[#B94E35] uppercase sm:col-span-4">
               WhatsApp Direct
             </span>
             <div className="text-base text-[#171717] sm:col-span-8">
@@ -39,10 +39,10 @@ export function ContactPage() {
                 href={`https://wa.me/${waDigits}`}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 underline decoration-[#171717]/30 underline-offset-4 hover:decoration-[#E34832]"
+                className="inline-flex items-center gap-1.5 underline decoration-[#171717]/30 underline-offset-4 hover:decoration-[#B94E35]"
               >
                 Chat with {settings.displayArtistName} on WhatsApp ({settings.whatsappNumber})
-                <ArrowUpRight className="h-4 w-4 text-[#E34832]" />
+                <ArrowUpRight className="h-4 w-4 text-[#B94E35]" />
               </a>
             </div>
           </div>

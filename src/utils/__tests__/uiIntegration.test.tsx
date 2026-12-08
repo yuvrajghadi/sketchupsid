@@ -72,8 +72,14 @@ describe('Artwork-First Portfolio & Optional Framing Studio Integration Tests', 
       root.render(<App />);
     });
 
-    // Primary navigation & brand name
-    expect(container.querySelector('header')?.textContent).toContain('SKETCH_UP_SID');
+    // Primary navigation, brand name & tagline
+    const headerText = container.querySelector('header')?.textContent ?? '';
+    expect(headerText).toContain("Sid's Artverse");
+    expect(headerText).toContain('Where imagination becomes art.');
+    expect(document.title).toContain("Sid's Artverse");
+    expect(document.head.querySelector('meta[name="description"]')?.getAttribute('content')).toContain(
+      'Siddhesh Gaonkar'
+    );
     const navText = container.querySelector('header nav')?.textContent ?? '';
     expect(navText).toContain('Gallery');
     expect(navText).toContain('About');

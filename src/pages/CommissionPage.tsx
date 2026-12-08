@@ -90,7 +90,7 @@ export function CommissionPage() {
     <div className="gallery-fade-in mx-auto max-w-[1200px] px-5 py-14 sm:px-8 sm:py-20 lg:px-12">
       <div className="grid gap-14 lg:grid-cols-12 lg:items-start">
         <div className="lg:col-span-5">
-          <p className="font-mono text-[10px] tracking-[0.26em] text-[#E34832] uppercase">
+          <p className="font-mono text-[10px] tracking-[0.26em] text-[#B94E35] uppercase">
             Bespoke Studio Works
           </p>
           <h1 className="font-serif mt-3 text-4xl leading-[1.06] font-light text-[#171717] sm:text-6xl">
@@ -133,7 +133,7 @@ export function CommissionPage() {
                   href={submittedUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-2 bg-[#171717] px-6 py-3.5 font-mono text-[11px] font-medium tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#E34832]"
+                  className="inline-flex items-center gap-2 bg-[#171717] px-6 py-3.5 font-mono text-[11px] font-medium tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#B94E35]"
                 >
                   <MessageCircle className="h-4 w-4" />
                   Open WhatsApp Conversation
@@ -153,7 +153,7 @@ export function CommissionPage() {
                   setEmail('');
                   setNotes('');
                 }}
-                className="block font-mono text-[11px] tracking-[0.16em] text-[#171717]/70 uppercase underline underline-offset-4 hover:text-[#E34832]"
+                className="block font-mono text-[11px] tracking-[0.16em] text-[#171717]/70 uppercase underline underline-offset-4 hover:text-[#B94E35]"
               >
                 Submit another brief
               </button>
@@ -161,7 +161,7 @@ export function CommissionPage() {
           ) : (
             <form onSubmit={handleSubmit} className="space-y-6">
               {error && (
-                <p className="border-l-2 border-[#E34832] bg-white px-3.5 py-2 text-xs text-[#E34832]">
+                <p className="border-l-2 border-[#B94E35] bg-white px-3.5 py-2 text-xs text-[#B94E35]">
                   {error}
                 </p>
               )}
@@ -175,7 +175,7 @@ export function CommissionPage() {
                     required
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
-                    className="mt-2 w-full border-b border-[#171717]/30 bg-transparent py-2.5 text-sm text-[#171717] focus:border-[#E34832] focus:outline-none"
+                    className="mt-2 w-full border-b border-[#171717]/30 bg-transparent py-2.5 text-sm text-[#171717] focus:border-[#B94E35] focus:outline-none"
                     placeholder="Your name"
                   />
                 </div>
@@ -188,7 +188,7 @@ export function CommissionPage() {
                     required
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    className="mt-2 w-full border-b border-[#171717]/30 bg-transparent py-2.5 text-sm text-[#171717] focus:border-[#E34832] focus:outline-none"
+                    className="mt-2 w-full border-b border-[#171717]/30 bg-transparent py-2.5 text-sm text-[#171717] focus:border-[#B94E35] focus:outline-none"
                     placeholder="+91 ..."
                   />
                 </div>
@@ -255,7 +255,7 @@ export function CommissionPage() {
 
               <button
                 type="submit"
-                className="inline-flex items-center gap-2.5 bg-[#171717] px-7 py-4 font-mono text-[11px] font-medium tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#E34832]"
+                className="inline-flex items-center gap-2.5 bg-[#171717] px-7 py-4 font-mono text-[11px] font-medium tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#B94E35]"
               >
                 <MessageCircle className="h-4 w-4" />
                 Save &amp; Continue on WhatsApp

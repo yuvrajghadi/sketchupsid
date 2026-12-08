@@ -56,7 +56,7 @@ export function JournalPage() {
           <div className="mt-8 flex flex-wrap justify-center gap-6">
             <Link
               to="/#collection"
-              className="inline-flex items-center gap-2 bg-[#171717] px-6 py-3 font-mono text-[11px] tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#E34832]"
+              className="inline-flex items-center gap-2 bg-[#171717] px-6 py-3 font-mono text-[11px] tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#B94E35]"
             >
               Explore Gallery
               <ArrowRight className="h-3.5 w-3.5" />
@@ -128,7 +128,7 @@ export function JournalPage() {
                 <div className="mt-6">
                   <Link
                     to={`/journal/${entry.slug}`}
-                    className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.18em] text-[#171717] uppercase underline decoration-[#E34832] decoration-2 underline-offset-4 transition-colors hover:text-[#E34832]"
+                    className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.18em] text-[#171717] uppercase underline decoration-[#B94E35] decoration-2 underline-offset-4 transition-colors hover:text-[#B94E35]"
                   >
                     Read Entry
                     <ArrowRight className="h-3.5 w-3.5" />

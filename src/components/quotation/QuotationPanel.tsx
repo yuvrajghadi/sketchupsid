@@ -134,7 +134,7 @@ export function QuotationPanel({
       <button
         type="button"
         onClick={onInquire}
-        className="flex min-h-[48px] w-full items-center justify-center gap-2 bg-[#171717] px-6 py-4 font-mono text-[11px] font-medium tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#E34832] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#244FDC]"
+        className="flex min-h-[48px] w-full items-center justify-center gap-2 bg-[#171717] px-6 py-4 font-mono text-[11px] font-medium tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#B94E35] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#244FDC]"
       >
         {isSold ? (
           <>

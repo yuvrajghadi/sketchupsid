@@ -7,7 +7,7 @@ export const SEED_ARTWORKS: Artwork[] = [
     id: 'art-sketchupsid-shivaji',
     title: 'Chhatrapati Shivaji Maharaj (Royal Portrait)',
     slug: 'chhatrapati-shivaji-maharaj',
-    artistName: 'SKETCH_UP_SID',
+    artistName: "Sid's Artverse",
     medium: 'Acrylic on Canvas',
     year: 2025,
     widthInches: 16,
@@ -23,13 +23,13 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/shivaji-maharaj.jpg',
     description:
       'Original hand-painted portrait of Chhatrapati Shivaji Maharaj framed within a royal cobalt-blue scrollwork border and gold-trimmed spandrels on stretched canvas.',
-    provenance: 'Original studio work by Siddhesh Gaonkar (SKETCH_UP_SID).',
+    provenance: "Original studio work by Siddhesh Gaonkar (Sid's Artverse).",
   },
   {
     id: 'art-sketchupsid-vitthal',
     title: 'Shri Vitthal (Pandharpur Devotional Study)',
     slug: 'shri-vitthal-pandharpur-study',
-    artistName: 'SKETCH_UP_SID',
+    artistName: "Sid's Artverse",
     medium: 'Acrylic on Canvas',
     year: 2026,
     widthInches: 12,
@@ -45,13 +45,13 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/20261206_111834.jpg',
     description:
       'Square canvas devotional portrait depicting Shri Vitthal adorned in saffron turban, magenta brocade, and pearl-and-gold ornamentation.',
-    provenance: 'Original studio work by SKETCH_UP_SID.',
+    provenance: "Original studio work by Sid's Artverse.",
   },
   {
     id: 'art-sketchupsid-rajmudra',
     title: 'Chhatrapati Shivaji Maharaj & Rajmudra',
     slug: 'chhatrapati-shivaji-maharaj-rajmudra',
-    artistName: 'SKETCH_UP_SID',
+    artistName: "Sid's Artverse",
     medium: 'Fine Art Print',
     year: 2025,
     widthInches: 14,
@@ -78,7 +78,7 @@ export const SEED_ARTWORKS: Artwork[] = [
     id: 'art-sketchupsid-sambhaji',
     title: 'Chhatrapati Sambhaji Maharaj (Charcoal Study)',
     slug: 'chhatrapati-sambhaji-maharaj-charcoal',
-    artistName: 'SKETCH_UP_SID',
+    artistName: "Sid's Artverse",
     medium: 'Mixed Media',
     year: 2025,
     widthInches: 12,
@@ -94,13 +94,13 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/image12.jpeg',
     description:
       'High-contrast charcoal and white-highlight study on archival paper capturing dramatic expression, rain texture, and tonal depth.',
-    provenance: 'Original hand-drawn studio work by Siddhesh Gaonkar (SKETCH_UP_SID).',
+    provenance: "Original hand-drawn studio work by Siddhesh Gaonkar (Sid's Artverse).",
   },
   {
     id: 'art-sketchupsid-shivaji-ink',
     title: 'Chhatrapati Shivaji Maharaj (Ink & Saffron Study)',
     slug: 'chhatrapati-shivaji-maharaj-ink-saffron',
-    artistName: 'SKETCH_UP_SID',
+    artistName: "Sid's Artverse",
     medium: 'Mixed Media',
     year: 2025,
     widthInches: 12,
@@ -116,13 +116,13 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/image6.jpeg',
     description:
       'Fine-liner ink crosshatching paired with vibrant saffron colored-pencil drapery and ornamental beadwork.',
-    provenance: 'Original hand-drawn studio work by Siddhesh Gaonkar (SKETCH_UP_SID).',
+    provenance: "Original hand-drawn studio work by Siddhesh Gaonkar (Sid's Artverse).",
   },
   {
     id: 'art-sketchupsid-ganesha',
     title: 'Shri Ganesha (Colored Pencil Portrait)',
     slug: 'shri-ganesha-colored-pencil',
-    artistName: 'SKETCH_UP_SID',
+    artistName: "Sid's Artverse",
     medium: 'Mixed Media',
     year: 2025,
     widthInches: 12,
@@ -138,13 +138,13 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/image5.jpeg',
     description:
       'Layered colored-pencil portrait featuring a pleated royal-blue pagdi, delicate pearl strings, and intricate crimson-and-white border detailing.',
-    provenance: 'Original hand-drawn studio work by Siddhesh Gaonkar (SKETCH_UP_SID).',
+    provenance: "Original hand-drawn studio work by Siddhesh Gaonkar (Sid's Artverse).",
   },
   {
     id: 'art-sketchupsid-hanuman',
     title: 'Shri Hanuman (Mountain Stride)',
     slug: 'shri-hanuman-mountain-stride',
-    artistName: 'SKETCH_UP_SID',
+    artistName: "Sid's Artverse",
     medium: 'Mixed Media',
     year: 2024,
     widthInches: 12,
@@ -160,13 +160,13 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/image7.jpeg',
     description:
       'Dynamic full-figure study rendered in warm terracotta, saffron, and golden ochre colored pencils on drawing paper.',
-    provenance: 'Original hand-drawn studio work by Siddhesh Gaonkar (SKETCH_UP_SID).',
+    provenance: "Original hand-drawn studio work by Siddhesh Gaonkar (Sid's Artverse).",
   },
   {
     id: 'art-sketchupsid-dattatreya',
     title: 'Shri Dattatreya (Charcoal Study)',
     slug: 'shri-dattatreya-charcoal-study',
-    artistName: 'SKETCH_UP_SID',
+    artistName: "Sid's Artverse",
     medium: 'Mixed Media',
     year: 2024,
     widthInches: 12,
@@ -182,13 +182,13 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/image13.jpeg',
     description:
       'Monochrome charcoal study on paper depicting Shri Dattatreya surrounded by deep atmospheric shading and traditional iconography.',
-    provenance: 'Original hand-drawn studio work by SKETCH_UP_SID.',
+    provenance: "Original hand-drawn studio work by Sid's Artverse.",
   },
   {
     id: 'art-sketchupsid-dhoni',
     title: 'MS Dhoni (Graphite Portrait)',
     slug: 'ms-dhoni-graphite-portrait',
-    artistName: 'SKETCH_UP_SID',
+    artistName: "Sid's Artverse",
     medium: 'Mixed Media',
     year: 2024,
     widthInches: 12,
@@ -204,13 +204,13 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/image11.jpeg',
     description:
       'Realistic graphite portrait study focusing on facial likeness, beard texture, and soft tonal gradients. Available for similar custom portrait commissions.',
-    provenance: 'Studio Archive by SKETCH_UP_SID. Custom portrait commissions open.',
+    provenance: "Studio Archive by Sid's Artverse. Custom portrait commissions open.",
   },
   {
     id: 'art-sketchupsid-messi',
     title: 'Lionel Messi (Graphite Portrait)',
     slug: 'lionel-messi-graphite-portrait',
-    artistName: 'SKETCH_UP_SID',
+    artistName: "Sid's Artverse",
     medium: 'Mixed Media',
     year: 2024,
     widthInches: 12,
@@ -226,13 +226,13 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/image16.jpeg',
     description:
       'Expressive graphite portrait against a soft blended charcoal-wash background highlighting gaze and hair detail.',
-    provenance: 'Original studio drawing by SKETCH_UP_SID.',
+    provenance: "Original studio drawing by Sid's Artverse.",
   },
   {
     id: 'art-sketchupsid-portrait-9',
     title: 'Portrait Study — Graphite & Headphones',
     slug: 'portrait-study-graphite-headphones',
-    artistName: 'SKETCH_UP_SID',
+    artistName: "Sid's Artverse",
     medium: 'Mixed Media',
     year: 2024,
     widthInches: 12,
@@ -248,13 +248,13 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/image9.jpeg',
     description:
       'Crisp contemporary graphite portrait exploring fine hair rendering, subtle skin shading, and metallic chain detail.',
-    provenance: 'Original studio drawing by Siddhesh Gaonkar (SKETCH_UP_SID).',
+    provenance: "Original studio drawing by Siddhesh Gaonkar (Sid's Artverse).",
   },
   {
     id: 'art-sketchupsid-portrait-10',
     title: 'Portrait Study — Colored Pencil',
     slug: 'portrait-study-colored-pencil',
-    artistName: 'SKETCH_UP_SID',
+    artistName: "Sid's Artverse",
     medium: 'Mixed Media',
     year: 2024,
     widthInches: 12,
@@ -270,13 +270,13 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/image10.jpeg',
     description:
       'Warm colored-pencil portrait study featuring natural skin-tone blending, expressive eyes, and soft coral drapery.',
-    provenance: 'Original studio drawing by Siddhesh Gaonkar (SKETCH_UP_SID).',
+    provenance: "Original studio drawing by Siddhesh Gaonkar (Sid's Artverse).",
   },
   {
     id: 'art-sketchupsid-portrait-14',
     title: 'Portrait Study — Eyewear (Graphite)',
     slug: 'portrait-study-eyewear-graphite',
-    artistName: 'SKETCH_UP_SID',
+    artistName: "Sid's Artverse",
     medium: 'Mixed Media',
     year: 2024,
     widthInches: 14,
@@ -292,7 +292,7 @@ export const SEED_ARTWORKS: Artwork[] = [
     imageUrl: '/artworks/image14.jpeg',
     description:
       'Square-format hyper-detailed graphite study capturing glossy eyewear reflections and crisp beard shading.',
-    provenance: 'Original studio drawing by Siddhesh Gaonkar (SKETCH_UP_SID).',
+    provenance: "Original studio drawing by Siddhesh Gaonkar (Sid's Artverse).",
   },
 ];
 
@@ -405,19 +405,19 @@ export const SEED_FRAMES: FrameMolding[] = [
 ];
 
 export const DEFAULT_ARTIST_SETTINGS: ArtistSettings = {
-  artistName: 'SKETCH_UP_SID',
+  artistName: "Sid's Artverse",
   displayArtistName: 'Siddhesh Gaonkar',
   studioTitle: 'Siddhesh Gaonkar · Virar, Maharashtra, India',
-  tagline: 'Art that tells a story. Frames that complete it.',
-  heroHeadline: 'Art that tells a story. Frames that complete it.',
+  tagline: 'Where imagination becomes art.',
+  heroHeadline: 'Where imagination becomes art.',
   artistBiography:
     'Siddhesh Gaonkar is an artist who follows his passion for creativity. Art is more than a hobby to him; it is something he genuinely loves and enjoys doing.',
   artistPhilosophy:
-    'Through SKETCH_UP_SID, Siddhesh Gaonkar shares his artistic creations with people who appreciate art. His passion for creating and his love for his work are at the heart of his artistic journey.',
+    "Through Sid's Artverse, Siddhesh Gaonkar shares his artistic creations with people who appreciate art. His passion for creating and his love for his work are at the heart of his artistic journey.",
   paintingTechniques:
     'Original hand-crafted works and portrait studies created in the Virar studio.',
   exhibitionInfo:
-    'Virar, Maharashtra, India · Sharing original artwork and creative studies through SKETCH_UP_SID.',
+    "Virar, Maharashtra, India · Sharing original artwork and creative studies through Sid's Artverse.",
   artistPortraitUrl: '',
   whatsappNumber: '+91 87932 42979',
   email: '',

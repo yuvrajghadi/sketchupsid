@@ -3,7 +3,8 @@
 :root {
   --color-canvas-cream: #F4EBDD;
   --color-ink-black: #171717;
-  --color-vermilion: #E34832;
+  --color-terracotta: #B94E35;
+  --color-vermilion: #B94E35;
   --color-electric-blue: #244FDC;
   --color-art-yellow: #E9C943;
   --color-muted-paper: #E8DFD0;
@@ -20,7 +21,8 @@
 
   --color-canvas: #F4EBDD;
   --color-ink: #171717;
-  --color-vermilion: #E34832;
+  --color-terracotta: #B94E35;
+  --color-vermilion: #B94E35;
   --color-electric: #244FDC;
   --color-ochre: #E9C943;
   --color-paper: #E8DFD0;
@@ -93,7 +95,7 @@
   background: #A7A19A;
 }
 .swatch-scroll::-webkit-scrollbar-thumb:hover {
-  background: #E34832;
+  background: #B94E35;
 }
 
 @media (prefers-reduced-motion: reduce) {

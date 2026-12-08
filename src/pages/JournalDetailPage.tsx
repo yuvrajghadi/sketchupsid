@@ -32,7 +32,7 @@ export function JournalDetailPage() {
   if (!entry) {
     return (
       <div className="mx-auto max-w-3xl px-5 py-24 text-center sm:px-8">
-        <p className="font-mono text-[10px] tracking-[0.24em] text-[#E34832] uppercase">
+        <p className="font-mono text-[10px] tracking-[0.24em] text-[#B94E35] uppercase">
           Studio Journal
         </p>
         <h1 className="font-serif mt-3 text-4xl font-light text-[#171717] sm:text-5xl">
@@ -43,7 +43,7 @@ export function JournalDetailPage() {
         </p>
         <Link
           to="/journal"
-          className="mt-8 inline-flex items-center gap-2 border-b border-[#171717] pb-1 font-mono text-xs tracking-[0.18em] text-[#171717] uppercase hover:border-[#E34832] hover:text-[#E34832]"
+          className="mt-8 inline-flex items-center gap-2 border-b border-[#171717] pb-1 font-mono text-xs tracking-[0.18em] text-[#171717] uppercase hover:border-[#B94E35] hover:text-[#B94E35]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Studio Journal
@@ -63,7 +63,7 @@ export function JournalDetailPage() {
       <div className="border-b border-[#171717]/15 pb-4">
         <Link
           to="/journal"
-          className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.18em] text-[#171717]/70 uppercase transition-colors hover:text-[#E34832]"
+          className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.18em] text-[#171717]/70 uppercase transition-colors hover:text-[#B94E35]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Studio Journal
@@ -119,14 +119,14 @@ export function JournalDetailPage() {
       <footer className="mt-14 flex flex-wrap items-center justify-between gap-4 border-t border-[#171717] pt-6">
         <Link
           to="/journal"
-          className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.18em] text-[#171717] uppercase transition-colors hover:text-[#E34832]"
+          className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.18em] text-[#171717] uppercase transition-colors hover:text-[#B94E35]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           All Journal Entries
         </Link>
         <Link
           to="/#collection"
-          className="font-mono text-[11px] tracking-[0.18em] text-[#244FDC] uppercase underline underline-offset-4 hover:text-[#E34832]"
+          className="font-mono text-[11px] tracking-[0.18em] text-[#244FDC] uppercase underline underline-offset-4 hover:text-[#B94E35]"
         >
           Explore Exhibition Archive →
         </Link>

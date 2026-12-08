@@ -92,12 +92,12 @@ export function ArtworkFilters({
                 onClick={() => onMediumChange(tab.value)}
                 className={`relative inline-flex shrink-0 items-center gap-2 py-1.5 font-mono text-[11px] tracking-[0.18em] uppercase transition-colors ${
                   active
-                    ? 'font-medium text-[#171717] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#E34832]'
+                    ? 'font-medium text-[#171717] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#B94E35]'
                     : 'text-[#171717]/60 hover:text-[#171717]'
                 }`}
               >
                 {active && (
-                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#E34832]" />
+                  <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#B94E35]" />
                 )}
                 {tab.label}
               </button>
@@ -190,7 +190,7 @@ export function ArtworkFilters({
                   type="button"
                   onClick={() => onSearchChange('')}
                   aria-label="Clear search"
-                  className="absolute top-1/2 right-0 -translate-y-1/2 p-1 text-[#171717]/55 hover:text-[#E34832]"
+                  className="absolute top-1/2 right-0 -translate-y-1/2 p-1 text-[#171717]/55 hover:text-[#B94E35]"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -221,7 +221,7 @@ export function ArtworkFilters({
               <button
                 type="button"
                 onClick={onClearAll}
-                className="font-mono text-[10px] tracking-[0.16em] text-[#E34832] uppercase underline underline-offset-4 hover:text-[#171717]"
+                className="font-mono text-[10px] tracking-[0.16em] text-[#B94E35] uppercase underline underline-offset-4 hover:text-[#171717]"
               >
                 Clear All Filters
               </button>

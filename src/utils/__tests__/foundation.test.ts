@@ -254,19 +254,25 @@ describe('Phase 1: Storage Repository & Persistence', () => {
     expect(journalService.list()).toEqual([]);
   });
 
-  it('splits artist displayArtistName and studio artistName cleanly during settings migration', () => {
+  it('splits artist displayArtistName and migrates studio artistName cleanly to Sid\'s Artverse', () => {
     localStorage.setItem(
       STORAGE_KEYS.SETTINGS,
       JSON.stringify({
         artistName: 'SKETCH_UP_SID',
+        tagline: 'Art that tells a story. Frames that complete it.',
+        heroHeadline: 'Art that tells a story. Frames that complete it.',
         artistBiography: 'Artist biography placeholder — old copy',
+        artistPhilosophy: 'Through SKETCH_UP_SID, sharing art everyday.',
         location: 'Configure studio location in Admin Settings',
         whatsappNumber: '',
       })
     );
     const migrated = getArtistSettings();
-    expect(migrated.artistName).toBe('SKETCH_UP_SID');
+    expect(migrated.artistName).toBe("Sid's Artverse");
     expect(migrated.displayArtistName).toBe('Siddhesh Gaonkar');
+    expect(migrated.tagline).toBe('Where imagination becomes art.');
+    expect(migrated.heroHeadline).toBe('Where imagination becomes art.');
+    expect(migrated.artistPhilosophy).toContain("Sid's Artverse");
     expect(migrated.location).toBe('Virar, Maharashtra, India');
     expect(migrated.whatsappNumber).toBe('+91 87932 42979');
   });

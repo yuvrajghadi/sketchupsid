@@ -11,7 +11,7 @@ export function Header() {
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
     `relative shrink-0 py-1 font-mono text-[11px] tracking-[0.14em] uppercase transition-colors lg:tracking-[0.2em] ${
       isActive
-        ? 'text-[#171717] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#E34832]'
+        ? 'text-[#171717] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#B94E35]'
         : 'text-[#171717]/70 hover:text-[#171717] after:absolute after:inset-x-0 after:bottom-0 after:h-px after:origin-left after:scale-x-0 after:bg-[#244FDC] after:transition-transform after:duration-300 hover:after:scale-x-100'
     }`;
 
@@ -28,18 +28,23 @@ export function Header() {
       <div className="mx-auto flex h-20 max-w-[1400px] items-center justify-between px-5 sm:px-8 lg:px-12">
         <Link
           to="/"
-          className="group flex shrink-0 items-center gap-3 focus:outline-none"
+          className="group flex shrink-0 items-center gap-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#244FDC]"
           aria-label={`${settings.artistName} Home`}
         >
           <span
             aria-hidden="true"
-            className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#E34832] transition-transform duration-300 group-hover:scale-125"
-          />
-          <span className="font-sans text-base font-bold tracking-[0.18em] text-[#171717] uppercase sm:text-xl sm:tracking-[0.22em]">
-            {settings.artistName}
+            className="relative flex h-8 w-8 shrink-0 items-center justify-center border border-[#171717]/30 bg-[#E8DFD0] font-serif text-base italic text-[#171717] transition-colors duration-300 group-hover:border-[#B94E35]"
+          >
+            S
+            <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-[#B94E35]" />
           </span>
-          <span className="hidden border-l border-[#171717]/20 pl-3 font-mono text-[10px] tracking-[0.22em] text-[#A7A19A] uppercase lg:inline">
-            Atelier Archive
+          <span className="flex flex-col">
+            <span className="font-serif text-[1.35rem] leading-none font-normal tracking-[-0.01em] text-[#171717] sm:text-2xl">
+              {settings.artistName}
+            </span>
+            <span className="mt-1 hidden font-mono text-[9px] tracking-[0.18em] text-[#171717]/60 uppercase sm:block">
+              {settings.tagline}
+            </span>
           </span>
         </Link>
 
@@ -87,7 +92,7 @@ export function Header() {
               onClick={handleGalleryClick}
               className="flex items-baseline gap-4 border-b border-[#171717]/10 pb-3 text-[#171717]"
             >
-              <span className="font-mono text-[11px] text-[#E34832]">01</span>
+              <span className="font-mono text-[11px] text-[#B94E35]">01</span>
               <span className="font-serif text-3xl">Gallery</span>
             </Link>
             <Link
@@ -103,7 +108,7 @@ export function Header() {
               onClick={() => setMobileOpen(false)}
               className="flex items-baseline gap-4 border-b border-[#171717]/10 pb-3 text-[#171717]"
             >
-              <span className="font-mono text-[11px] text-[#E34832]">03</span>
+              <span className="font-mono text-[11px] text-[#B94E35]">03</span>
               <span className="font-serif text-3xl">Journal</span>
             </Link>
             <Link
@@ -119,7 +124,7 @@ export function Header() {
               onClick={() => setMobileOpen(false)}
               className="flex items-baseline gap-4 pb-1 text-[#171717]"
             >
-              <span className="font-mono text-[11px] text-[#E34832]">05</span>
+              <span className="font-mono text-[11px] text-[#B94E35]">05</span>
               <span className="font-serif text-3xl">Contact</span>
             </Link>
           </div>

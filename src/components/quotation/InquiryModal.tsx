@@ -83,6 +83,8 @@ export function InquiryModal({
   const [savedLead, setSavedLead] = useState<CustomerLead | null>(null);
   const [waUrl, setWaUrl] = useState<string | null>(null);
   const wasOpenRef = useRef(isOpen);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   // Reset confirmation/WhatsApp state when switching artworks or reopening
   useEffect(() => {
@@ -108,8 +110,13 @@ export function InquiryModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    const focusTimer = window.setTimeout(() => {
+      closeButtonRef.current?.focus();
+    }, 0);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setSavedLead(null);
@@ -121,8 +128,10 @@ export function InquiryModal({
     };
     window.addEventListener('keydown', onKey);
     return () => {
+      window.clearTimeout(focusTimer);
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = prevOverflow;
+      previousFocusRef.current?.focus();
     };
   }, [isOpen, onClose]);
 
@@ -206,7 +215,7 @@ export function InquiryModal({
       >
         <div className="flex items-start justify-between gap-4 border-b border-[#171717]/20 pb-4">
           <div className="min-w-0">
-            <p className="font-mono text-[10px] tracking-[0.2em] text-[#E34832] uppercase">
+            <p className="font-mono text-[10px] tracking-[0.2em] text-[#B94E35] uppercase">
               {isSold ? 'Commission / Print Inquiry' : 'Artwork Acquisition Inquiry'}
             </p>
             <h2 id="inquiry-modal-title" className="font-serif mt-1 text-2xl text-[#171717] sm:text-3xl">
@@ -214,6 +223,7 @@ export function InquiryModal({
             </h2>
           </div>
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={handleClose}
             aria-label="Close inquiry modal"
@@ -326,14 +336,14 @@ export function InquiryModal({
                 href={waUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="flex w-full items-center justify-center gap-2 bg-[#171717] px-5 py-3.5 font-mono text-[11px] font-medium tracking-[0.18em] text-[#F4EBDD] uppercase hover:bg-[#E34832]"
+                className="flex w-full items-center justify-center gap-2 bg-[#171717] px-5 py-3.5 font-mono text-[11px] font-medium tracking-[0.18em] text-[#F4EBDD] uppercase hover:bg-[#B94E35]"
               >
                 <MessageCircle className="h-4 w-4" />
                 Open WhatsApp Chat
               </a>
             ) : (
               <div className="flex items-start gap-2.5 border-l-2 border-[#E9C943] bg-[#E8DFD0] p-4 text-xs leading-relaxed text-[#171717]">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#E34832]" />
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#B94E35]" />
                 <div>
                   <p className="font-medium">Inquiry Recorded</p>
                   <p className="mt-1 text-[#171717]/80">
@@ -355,15 +365,22 @@ export function InquiryModal({
         ) : (
           <form onSubmit={handleSubmit} className="mt-5 space-y-4">
             {error && (
-              <p className="border-l-2 border-[#E34832] bg-white px-3 py-2 text-xs text-[#E34832]">
+              <p
+                role="alert"
+                className="border-l-2 border-[#B94E35] bg-white px-3 py-2 text-xs text-[#B94E35]"
+              >
                 {error}
               </p>
             )}
             <div>
-              <label className="block font-mono text-[10px] tracking-[0.16em] text-[#171717]/75 uppercase">
+              <label
+                htmlFor="inquiry-name"
+                className="block font-mono text-[10px] tracking-[0.16em] text-[#171717]/75 uppercase"
+              >
                 Your Name *
               </label>
               <input
+                id="inquiry-name"
                 type="text"
                 required
                 value={customerName}
@@ -374,10 +391,14 @@ export function InquiryModal({
             </div>
 
             <div>
-              <label className="block font-mono text-[10px] tracking-[0.16em] text-[#171717]/75 uppercase">
+              <label
+                htmlFor="inquiry-phone"
+                className="block font-mono text-[10px] tracking-[0.16em] text-[#171717]/75 uppercase"
+              >
                 Phone / WhatsApp Number *
               </label>
               <input
+                id="inquiry-phone"
                 type="tel"
                 required
                 value={phone}
@@ -388,10 +409,14 @@ export function InquiryModal({
             </div>
 
             <div>
-              <label className="block font-mono text-[10px] tracking-[0.16em] text-[#171717]/75 uppercase">
+              <label
+                htmlFor="inquiry-email"
+                className="block font-mono text-[10px] tracking-[0.16em] text-[#171717]/75 uppercase"
+              >
                 Email (Optional)
               </label>
               <input
+                id="inquiry-email"
                 type="email"
                 value={email}
                 onChange={(e) => updateContactField('email', e.target.value)}
@@ -401,10 +426,14 @@ export function InquiryModal({
             </div>
 
             <div>
-              <label className="block font-mono text-[10px] tracking-[0.16em] text-[#171717]/75 uppercase">
+              <label
+                htmlFor="inquiry-notes"
+                className="block font-mono text-[10px] tracking-[0.16em] text-[#171717]/75 uppercase"
+              >
                 Additional Notes (Optional)
               </label>
               <textarea
+                id="inquiry-notes"
                 rows={3}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
@@ -419,7 +448,7 @@ export function InquiryModal({
 
             <button
               type="submit"
-              className="flex w-full items-center justify-center gap-2 bg-[#171717] px-5 py-3.5 font-mono text-[11px] font-medium tracking-[0.18em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#E34832]"
+              className="flex w-full items-center justify-center gap-2 bg-[#171717] px-5 py-3.5 font-mono text-[11px] font-medium tracking-[0.18em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#B94E35]"
             >
               <MessageCircle className="h-4 w-4" />
               Save Inquiry &amp; Proceed to WhatsApp

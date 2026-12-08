@@ -232,12 +232,47 @@ const LEGACY_PLACEHOLDER_IDS = new Set([
   'art-coastal-light-print',
 ]);
 
+const BRAND_CATALOG_MIGRATION_KEY = 'art_gallery_sids_artverse_v5_catalog';
+
+function replaceLegacyBrandText(value: string): string {
+  return value
+    .replace(/SKETCHUPSID\s+Studio/gi, "Sid's Artverse")
+    .replace(/SKETCH_UP_SID/gi, "Sid's Artverse")
+    .replace(/SKETCHUPSID/gi, "Sid's Artverse");
+}
+
+function migrateBrandOnArtworks(items: Artwork[]): Artwork[] {
+  if (readRaw(BRAND_CATALOG_MIGRATION_KEY) !== null) {
+    return items;
+  }
+  let changed = false;
+  const migrated = items.map((item) => {
+    const nextArtist = replaceLegacyBrandText(item.artistName);
+    const nextProvenance = replaceLegacyBrandText(item.provenance);
+    if (nextArtist !== item.artistName || nextProvenance !== item.provenance) {
+      changed = true;
+      return {
+        ...item,
+        artistName: nextArtist,
+        provenance: nextProvenance,
+      };
+    }
+    return item;
+  });
+  if (changed) {
+    writeRaw(STORAGE_KEYS.CATALOG, JSON.stringify(migrated));
+  }
+  writeRaw(BRAND_CATALOG_MIGRATION_KEY, '1');
+  return migrated;
+}
+
 export function getArtworks(): Artwork[] {
   ensureInitialized();
   const parsed = safeParseArray(readRaw(STORAGE_KEYS.CATALOG), isValidArtwork);
   if (parsed === null) {
     writeRaw(STORAGE_KEYS.CATALOG, JSON.stringify(SEED_ARTWORKS));
     writeRaw(USER_ARTWORK_MIGRATION_KEY, '1');
+    writeRaw(BRAND_CATALOG_MIGRATION_KEY, '1');
     return [...SEED_ARTWORKS];
   }
   if (readRaw(USER_ARTWORK_MIGRATION_KEY) === null) {
@@ -248,6 +283,7 @@ export function getArtworks(): Artwork[] {
     const migrated = [...customOnly, ...SEED_ARTWORKS];
     writeRaw(STORAGE_KEYS.CATALOG, JSON.stringify(migrated));
     writeRaw(USER_ARTWORK_MIGRATION_KEY, '1');
+    writeRaw(BRAND_CATALOG_MIGRATION_KEY, '1');
     return migrated;
   }
   // Backfill newly introduced collection/provisional flags on untouched seed entries
@@ -274,7 +310,7 @@ export function getArtworks(): Artwork[] {
   if (backfilled) {
     writeRaw(STORAGE_KEYS.CATALOG, JSON.stringify(normalized));
   }
-  return normalized;
+  return migrateBrandOnArtworks(normalized);
 }
 
 export function getArtworkBySlug(slug: string): Artwork | null {
@@ -512,6 +548,7 @@ export function exportLeads(format: 'json' | 'csv'): string {
 }
 
 const ARTIST_PROFILE_MIGRATION_KEY = 'art_gallery_sketchupsid_v4_artist_profile';
+const BRAND_SETTINGS_MIGRATION_KEY = 'art_gallery_sids_artverse_v5_settings';
 
 export function getArtistSettings(): ArtistSettings {
   ensureInitialized();
@@ -519,14 +556,20 @@ export function getArtistSettings(): ArtistSettings {
   if (!parsed) {
     writeRaw(STORAGE_KEYS.SETTINGS, JSON.stringify(DEFAULT_ARTIST_SETTINGS));
     writeRaw(ARTIST_PROFILE_MIGRATION_KEY, '1');
+    writeRaw(BRAND_SETTINGS_MIGRATION_KEY, '1');
     return { ...DEFAULT_ARTIST_SETTINGS };
   }
-  const migratedArtistName =
-    !parsed.artistName ||
-    parsed.artistName === 'Atelier Portfolio' ||
-    parsed.artistName === 'sketchupsid'
-      ? DEFAULT_ARTIST_SETTINGS.artistName
-      : parsed.artistName;
+  const normalizedBrandName = parsed.artistName?.trim() ?? '';
+  const isLegacyBrand =
+    !normalizedBrandName ||
+    normalizedBrandName === 'Atelier Portfolio' ||
+    normalizedBrandName.toLowerCase() === 'sketchupsid' ||
+    normalizedBrandName === 'SKETCH_UP_SID' ||
+    normalizedBrandName.toLowerCase() === 'sketchupsid studio';
+
+  const migratedArtistName = isLegacyBrand
+    ? DEFAULT_ARTIST_SETTINGS.artistName
+    : parsed.artistName!;
 
   if (readRaw(ARTIST_PROFILE_MIGRATION_KEY) === null) {
     const isPlaceholderOrEarlierDefault = (
@@ -546,30 +589,39 @@ export function getArtistSettings(): ArtistSettings {
       ])
         ? DEFAULT_ARTIST_SETTINGS.studioTitle
         : (parsed.studioTitle as string),
+      tagline:
+        !parsed.tagline || parsed.tagline === 'Art that tells a story. Frames that complete it.'
+          ? DEFAULT_ARTIST_SETTINGS.tagline
+          : replaceLegacyBrandText(parsed.tagline),
+      heroHeadline:
+        !parsed.heroHeadline ||
+        parsed.heroHeadline === 'Art that tells a story. Frames that complete it.'
+          ? DEFAULT_ARTIST_SETTINGS.heroHeadline
+          : replaceLegacyBrandText(parsed.heroHeadline),
       artistBiography: isPlaceholderOrEarlierDefault(parsed.artistBiography, [
         'placeholder',
         'more than just a hobby for him',
       ])
         ? DEFAULT_ARTIST_SETTINGS.artistBiography
-        : (parsed.artistBiography as string),
+        : replaceLegacyBrandText(parsed.artistBiography as string),
       artistPhilosophy: isPlaceholderOrEarlierDefault(parsed.artistPhilosophy, [
         'placeholder',
         'everyday life',
       ])
         ? DEFAULT_ARTIST_SETTINGS.artistPhilosophy
-        : (parsed.artistPhilosophy as string),
+        : replaceLegacyBrandText(parsed.artistPhilosophy as string),
       paintingTechniques: isPlaceholderOrEarlierDefault(parsed.paintingTechniques, [
         'placeholder',
         'Acrylic and oil works',
       ])
         ? DEFAULT_ARTIST_SETTINGS.paintingTechniques
-        : (parsed.paintingTechniques as string),
+        : replaceLegacyBrandText(parsed.paintingTechniques as string),
       exhibitionInfo: isPlaceholderOrEarlierDefault(parsed.exhibitionInfo, [
         'placeholder',
         'aims to showcase his artwork',
       ])
         ? DEFAULT_ARTIST_SETTINGS.exhibitionInfo
-        : (parsed.exhibitionInfo as string),
+        : replaceLegacyBrandText(parsed.exhibitionInfo as string),
       whatsappNumber: parsed.whatsappNumber?.trim()
         ? parsed.whatsappNumber
         : DEFAULT_ARTIST_SETTINGS.whatsappNumber,
@@ -579,7 +631,43 @@ export function getArtistSettings(): ArtistSettings {
     };
     writeRaw(STORAGE_KEYS.SETTINGS, JSON.stringify(upgraded));
     writeRaw(ARTIST_PROFILE_MIGRATION_KEY, '1');
+    writeRaw(BRAND_SETTINGS_MIGRATION_KEY, '1');
     return upgraded;
+  }
+
+  if (readRaw(BRAND_SETTINGS_MIGRATION_KEY) === null) {
+    const brandUpgraded: ArtistSettings = {
+      ...DEFAULT_ARTIST_SETTINGS,
+      ...parsed,
+      artistName: migratedArtistName,
+      displayArtistName: parsed.displayArtistName?.trim()
+        ? parsed.displayArtistName
+        : DEFAULT_ARTIST_SETTINGS.displayArtistName,
+      tagline:
+        !parsed.tagline || parsed.tagline === 'Art that tells a story. Frames that complete it.'
+          ? DEFAULT_ARTIST_SETTINGS.tagline
+          : replaceLegacyBrandText(parsed.tagline),
+      heroHeadline:
+        !parsed.heroHeadline ||
+        parsed.heroHeadline === 'Art that tells a story. Frames that complete it.'
+          ? DEFAULT_ARTIST_SETTINGS.heroHeadline
+          : replaceLegacyBrandText(parsed.heroHeadline),
+      artistBiography: replaceLegacyBrandText(
+        parsed.artistBiography ?? DEFAULT_ARTIST_SETTINGS.artistBiography
+      ),
+      artistPhilosophy: replaceLegacyBrandText(
+        parsed.artistPhilosophy ?? DEFAULT_ARTIST_SETTINGS.artistPhilosophy
+      ),
+      paintingTechniques: replaceLegacyBrandText(
+        parsed.paintingTechniques ?? DEFAULT_ARTIST_SETTINGS.paintingTechniques
+      ),
+      exhibitionInfo: replaceLegacyBrandText(
+        parsed.exhibitionInfo ?? DEFAULT_ARTIST_SETTINGS.exhibitionInfo
+      ),
+    };
+    writeRaw(STORAGE_KEYS.SETTINGS, JSON.stringify(brandUpgraded));
+    writeRaw(BRAND_SETTINGS_MIGRATION_KEY, '1');
+    return brandUpgraded;
   }
 
   return {

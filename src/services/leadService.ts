@@ -17,7 +17,7 @@ export function buildWhatsAppInquiryMessage(lead: CustomerLead): string {
       .trim();
 
     const commissionLines = [
-      '*Custom Commission Inquiry*',
+      "*Sid's Artverse — Custom Commission Inquiry*",
       `Reference ID: ${lead.id}`,
       '',
       `*Collector:* ${lead.customerName}`,
@@ -36,8 +36,8 @@ export function buildWhatsAppInquiryMessage(lead: CustomerLead): string {
 
   const isCommission = lead.inquiryType === 'commission_or_print';
   const heading = isCommission
-    ? 'Commission / Archival Print Inquiry'
-    : 'Original Artwork & Custom Framing Inquiry';
+    ? "Sid's Artverse — Commission / Archival Print Inquiry"
+    : "Sid's Artverse — Original Artwork & Custom Framing Inquiry";
 
   const isSoldCommissionRef = isCommission && lead.priceBreakdown.artworkBasePriceINR === 0;
 

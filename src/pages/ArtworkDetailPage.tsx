@@ -39,7 +39,7 @@ const LazyFrame3DViewer = lazy(() =>
 type PreviewMode = '2d' | '3d' | 'room';
 
 const STATUS_META = {
-  available: { label: 'Available Original', dot: 'bg-[#E34832]', text: 'text-[#E34832]' },
+  available: { label: 'Available Original', dot: 'bg-[#B94E35]', text: 'text-[#B94E35]' },
   sold: { label: 'Sold · Private Collection', dot: 'bg-[#A7A19A]', text: 'text-[#A7A19A]' },
   print_edition: { label: 'Signed Archival Edition', dot: 'bg-[#244FDC]', text: 'text-[#244FDC]' },
 } as const;
@@ -272,7 +272,7 @@ export function ArtworkDetailPage() {
         </p>
         <Link
           to="/"
-          className="mt-8 inline-flex items-center gap-2 border-b-2 border-[#E34832] pb-1 font-mono text-[11px] tracking-[0.2em] uppercase"
+          className="mt-8 inline-flex items-center gap-2 border-b-2 border-[#B94E35] pb-1 font-mono text-[11px] tracking-[0.2em] uppercase"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Return to Gallery
@@ -383,7 +383,7 @@ export function ArtworkDetailPage() {
           <button
             type="button"
             onClick={returnToArtworkDetails}
-            className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.2em] text-[#171717] uppercase transition-colors hover:text-[#E34832]"
+            className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.2em] text-[#171717] uppercase transition-colors hover:text-[#B94E35]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Return to Artwork Details
@@ -391,7 +391,7 @@ export function ArtworkDetailPage() {
         ) : (
           <Link
             to="/"
-            className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.2em] text-[#171717]/75 uppercase transition-colors hover:text-[#E34832]"
+            className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.2em] text-[#171717]/75 uppercase transition-colors hover:text-[#B94E35]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Exhibition Archive
@@ -587,7 +587,7 @@ export function ArtworkDetailPage() {
                   <button
                     type="button"
                     onClick={clearFrameSelection}
-                    className="inline-flex items-center gap-1 font-mono text-[10px] text-[#171717]/70 uppercase hover:text-[#E34832]"
+                    className="inline-flex items-center gap-1 font-mono text-[10px] text-[#171717]/70 uppercase hover:text-[#B94E35]"
                     aria-label="Remove optional frame"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -626,7 +626,7 @@ export function ArtworkDetailPage() {
               <button
                 type="button"
                 onClick={() => setInquiryOpen(true)}
-                className="flex w-full items-center justify-center gap-2.5 bg-[#171717] px-6 py-4 font-mono text-[11px] font-medium tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#E34832]"
+                className="flex w-full items-center justify-center gap-2.5 bg-[#171717] px-6 py-4 font-mono text-[11px] font-medium tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#B94E35]"
               >
                 {isSold ? (
                   <>
@@ -663,7 +663,7 @@ export function ArtworkDetailPage() {
               {prevArtwork ? (
                 <Link
                   to={`/artwork/${prevArtwork.slug}`}
-                  className="group inline-flex max-w-full items-center gap-2 font-mono text-[11px] tracking-[0.14em] text-[#171717] uppercase transition-colors hover:text-[#E34832]"
+                  className="group inline-flex max-w-full items-center gap-2 font-mono text-[11px] tracking-[0.14em] text-[#171717] uppercase transition-colors hover:text-[#B94E35]"
                 >
                   <ArrowLeft className="h-3.5 w-3.5 shrink-0 transition-transform group-hover:-translate-x-0.5" />
                   <span className="truncate">Previous: {prevArtwork.title}</span>
@@ -718,7 +718,7 @@ export function ArtworkDetailPage() {
               </div>
               <Link
                 to="/#collection"
-                className="font-mono text-[11px] tracking-[0.18em] text-[#171717] uppercase underline decoration-[#E34832] decoration-2 underline-offset-4 hover:text-[#E34832]"
+                className="font-mono text-[11px] tracking-[0.18em] text-[#171717] uppercase underline decoration-[#B94E35] decoration-2 underline-offset-4 hover:text-[#B94E35]"
               >
                 Full Collection →
               </Link>
@@ -750,7 +750,7 @@ export function ArtworkDetailPage() {
                     </h3>
                     <Link
                       to={`/artwork/${rel.slug}`}
-                      className="mt-2 inline-flex items-center gap-1 font-mono text-[10px] tracking-[0.16em] text-[#171717] uppercase underline decoration-[#171717]/30 underline-offset-4 hover:text-[#E34832]"
+                      className="mt-2 inline-flex items-center gap-1 font-mono text-[10px] tracking-[0.16em] text-[#171717] uppercase underline decoration-[#171717]/30 underline-offset-4 hover:text-[#B94E35]"
                     >
                       View Artwork →
                     </Link>
@@ -917,7 +917,7 @@ export function ArtworkDetailPage() {
           {/* RIGHT ATELIER CONTROLS */}
           <div className="min-w-0 space-y-7 lg:col-span-5">
             <div>
-              <p className="font-mono text-[10px] tracking-[0.24em] text-[#E34832] uppercase">
+              <p className="font-mono text-[10px] tracking-[0.24em] text-[#B94E35] uppercase">
                 {settings.artistName} · {artwork.year}
               </p>
               <h1 className="font-serif mt-2 text-3xl font-light text-[#171717] sm:text-4xl">
@@ -1020,7 +1020,7 @@ export function ArtworkDetailPage() {
             <button
               type="button"
               onClick={() => setInquiryOpen(true)}
-              className="inline-flex items-center gap-1.5 bg-[#171717] px-5 py-3 font-mono text-[11px] font-medium tracking-[0.18em] text-[#F4EBDD] uppercase hover:bg-[#E34832]"
+              className="inline-flex items-center gap-1.5 bg-[#171717] px-5 py-3 font-mono text-[11px] font-medium tracking-[0.18em] text-[#F4EBDD] uppercase hover:bg-[#B94E35]"
             >
               <MessageCircle className="h-3.5 w-3.5" />
               {isSold ? 'Commission' : 'Inquire'}
@@ -1056,7 +1056,7 @@ export function ArtworkDetailPage() {
             type="button"
             onClick={() => setLightboxOpen(false)}
             aria-label="Close fullscreen artwork view"
-            className="inline-flex shrink-0 items-center gap-2 border border-[#F4EBDD]/30 px-3.5 py-2 font-mono text-[11px] tracking-[0.18em] text-[#F4EBDD] uppercase hover:border-[#E34832] hover:bg-[#E34832]"
+            className="inline-flex shrink-0 items-center gap-2 border border-[#F4EBDD]/30 px-3.5 py-2 font-mono text-[11px] tracking-[0.18em] text-[#F4EBDD] uppercase hover:border-[#B94E35] hover:bg-[#B94E35]"
           >
             <X className="h-4 w-4" />
             Close

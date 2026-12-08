@@ -116,7 +116,7 @@ export function FrameSelector({
               <span className="truncate text-xs font-medium text-[#171717]">
                 No Frame (Unframed)
               </span>
-              {selectedFrameId === null && <Check className="h-3.5 w-3.5 shrink-0 text-[#E34832]" />}
+              {selectedFrameId === null && <Check className="h-3.5 w-3.5 shrink-0 text-[#B94E35]" />}
             </div>
             <p className="mt-0.5 font-mono text-[10px] text-[#A7A19A] uppercase">Artwork only</p>
             <p className="mt-1 font-mono text-[11px] text-[#171717]">₹0 framing</p>

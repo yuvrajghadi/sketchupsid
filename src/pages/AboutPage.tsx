@@ -20,9 +20,25 @@ export function AboutPage() {
 
   useDocumentMeta({
     title: `About ${settings.displayArtistName} — ${settings.artistName}`,
-    description: `${settings.displayArtistName} is an artist based in ${settings.location}, sharing original artwork and creative studies through ${settings.artistName}.`,
+    description: `The creative portfolio of artist ${settings.displayArtistName} (${settings.artistName}), showcasing original artwork, artistic expression, commissions, and optional custom framing.`,
     canonicalPath: '/about',
+    siteName: settings.artistName,
     ogImage: settings.artistPortraitUrl || undefined,
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'Person',
+      name: settings.displayArtistName,
+      brand: {
+        '@type': 'Brand',
+        name: settings.artistName,
+        slogan: settings.tagline,
+      },
+      description: settings.artistBiography,
+      address: {
+        '@type': 'PostalAddress',
+        addressLocality: settings.location,
+      },
+    },
   });
 
   return (
@@ -63,7 +79,7 @@ export function AboutPage() {
                 <span className="font-serif text-7xl font-light tracking-[0.14em] text-[#171717] uppercase sm:text-8xl">
                   {monogram}
                 </span>
-                <div className="mt-6 h-px w-16 bg-[#E34832]" />
+                <div className="mt-6 h-px w-16 bg-[#B94E35]" />
                 <p className="mt-5 font-mono text-[11px] tracking-[0.24em] text-[#171717] uppercase">
                   {settings.displayArtistName}
                 </p>
@@ -80,7 +96,7 @@ export function AboutPage() {
                 Location
               </span>
               <span className="inline-flex items-center gap-1.5 text-right text-[#171717]">
-                <MapPin className="h-3.5 w-3.5 shrink-0 text-[#E34832]" />
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-[#B94E35]" />
                 {settings.location}
               </span>
             </div>
@@ -94,10 +110,10 @@ export function AboutPage() {
                   href={`https://wa.me/${waDigits}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-mono text-xs text-[#171717] underline decoration-[#171717]/30 underline-offset-4 hover:text-[#E34832] hover:decoration-[#E34832]"
+                  className="inline-flex items-center gap-1 font-mono text-xs text-[#171717] underline decoration-[#171717]/30 underline-offset-4 hover:text-[#B94E35] hover:decoration-[#B94E35]"
                 >
                   {settings.whatsappNumber}
-                  <ArrowUpRight className="h-3.5 w-3.5 text-[#E34832]" />
+                  <ArrowUpRight className="h-3.5 w-3.5 text-[#B94E35]" />
                 </a>
               </div>
             )}
@@ -138,7 +154,7 @@ export function AboutPage() {
         {/* Right Column: Narrative Sections */}
         <div className="space-y-10 lg:col-span-7">
           <div>
-            <p className="font-mono text-[10px] tracking-[0.26em] text-[#E34832] uppercase">
+            <p className="font-mono text-[10px] tracking-[0.26em] text-[#B94E35] uppercase">
               Artist · {settings.location}
             </p>
             <h1 className="font-serif mt-3 text-5xl leading-[1.04] font-light tracking-[-0.015em] text-[#171717] sm:text-6xl lg:text-7xl">
@@ -152,7 +168,7 @@ export function AboutPage() {
           <section aria-labelledby="about-intro-heading" className="border-t border-[#171717]/20 pt-8">
             <h2
               id="about-intro-heading"
-              className="font-mono text-[10px] tracking-[0.24em] text-[#E34832] uppercase"
+              className="font-mono text-[10px] tracking-[0.24em] text-[#B94E35] uppercase"
             >
               01 · Introduction
             </h2>
@@ -177,7 +193,7 @@ export function AboutPage() {
           <div className="flex flex-wrap items-center gap-4 border-t border-[#171717] pt-8">
             <Link
               to="/#collection"
-              className="inline-flex items-center gap-2.5 bg-[#171717] px-6 py-3.5 font-mono text-[11px] tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#E34832]"
+              className="inline-flex items-center gap-2.5 bg-[#171717] px-6 py-3.5 font-mono text-[11px] tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#B94E35]"
             >
               Explore Gallery
               <ArrowRight className="h-3.5 w-3.5" />
@@ -193,7 +209,7 @@ export function AboutPage() {
                 href={`https://wa.me/${waDigits}`}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 border-b border-[#171717]/35 pb-1 font-mono text-[11px] tracking-[0.18em] text-[#171717] uppercase transition-colors hover:border-[#E34832] hover:text-[#E34832]"
+                className="inline-flex items-center gap-1.5 border-b border-[#171717]/35 pb-1 font-mono text-[11px] tracking-[0.18em] text-[#171717] uppercase transition-colors hover:border-[#B94E35] hover:text-[#B94E35]"
               >
                 WhatsApp Contact
                 <ArrowUpRight className="h-3.5 w-3.5" />
@@ -201,7 +217,7 @@ export function AboutPage() {
             ) : (
               <Link
                 to="/contact"
-                className="inline-flex items-center gap-1.5 border-b border-[#171717]/35 pb-1 font-mono text-[11px] tracking-[0.18em] text-[#171717] uppercase transition-colors hover:border-[#E34832] hover:text-[#E34832]"
+                className="inline-flex items-center gap-1.5 border-b border-[#171717]/35 pb-1 font-mono text-[11px] tracking-[0.18em] text-[#171717] uppercase transition-colors hover:border-[#B94E35] hover:text-[#B94E35]"
               >
                 Contact
               </Link>

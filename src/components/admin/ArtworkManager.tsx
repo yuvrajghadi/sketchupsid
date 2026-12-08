@@ -33,7 +33,7 @@ const COLLECTION_SUGGESTIONS = [
 const EMPTY_FORM: ArtworkCreateInput = {
   title: '',
   slug: '',
-  artistName: 'SKETCH_UP_SID',
+  artistName: "Sid's Artverse",
   medium: 'Acrylic on Canvas',
   year: new Date().getFullYear(),
   widthInches: 16,

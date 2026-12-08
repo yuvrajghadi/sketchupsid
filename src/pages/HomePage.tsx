@@ -192,11 +192,34 @@ export function HomePage() {
     [filteredArtworks]
   );
 
+  const seoDescription = `The creative portfolio of artist ${settings.displayArtistName}, showcasing original artwork, artistic expression, commissions, and optional custom framing.`;
+
+  const homeJsonLd = useMemo(
+    () => ({
+      '@context': 'https://schema.org',
+      '@type': 'Person',
+      name: settings.displayArtistName,
+      brand: {
+        '@type': 'Brand',
+        name: settings.artistName,
+        slogan: settings.tagline,
+      },
+      description: seoDescription,
+      address: {
+        '@type': 'PostalAddress',
+        addressLocality: settings.location,
+      },
+    }),
+    [settings.displayArtistName, settings.artistName, settings.tagline, seoDescription, settings.location]
+  );
+
   useDocumentMeta({
-    title: `${settings.artistName} — Contemporary Art Journal & Exhibition`,
-    description: settings.tagline,
+    title: `${settings.artistName} — ${settings.displayArtistName} | Where imagination becomes art.`,
+    description: seoDescription,
     canonicalPath: '/',
+    siteName: settings.artistName,
     ogImage: heroArtwork?.imageUrl,
+    jsonLd: homeJsonLd,
   });
 
   return (
@@ -209,9 +232,9 @@ export function HomePage() {
         <div className="mb-8 flex flex-wrap items-center justify-between gap-3 border-b border-[#171717]/15 pb-3 font-mono text-[10px] tracking-[0.22em] text-[#171717]/70 uppercase">
           <span className="inline-flex items-center gap-2">
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#244FDC]" />
-            Issue 01 · Online Exhibition
+            {settings.artistName} · Online Exhibition
           </span>
-          <span className="font-hand text-lg tracking-normal text-[#E34832] normal-case">
+          <span className="font-hand text-lg tracking-normal text-[#B94E35] normal-case">
             original works &amp; studio editions
           </span>
           <span>
@@ -231,11 +254,11 @@ export function HomePage() {
                 {settings.heroHeadline}
               </h1>
 
-              {/* Subtle hand-drawn Vermilion underline accent */}
+              {/* Subtle hand-drawn Terracotta underline accent */}
               <svg
                 aria-hidden="true"
                 viewBox="0 0 220 14"
-                className="mt-3 h-3 w-44 text-[#E34832]"
+                className="mt-3 h-3 w-44 text-[#B94E35]"
                 fill="none"
               >
                 <path
@@ -253,7 +276,7 @@ export function HomePage() {
               <div className="mt-9 flex flex-wrap items-center gap-7">
                 <a
                   href="#collection"
-                  className="group inline-flex items-center gap-3 bg-[#171717] px-6 py-3.5 font-mono text-[11px] tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#E34832]"
+                  className="group inline-flex items-center gap-3 bg-[#171717] px-6 py-3.5 font-mono text-[11px] tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#B94E35]"
                 >
                   Explore Collection
                   <ArrowDown className="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-y-0.5" />
@@ -271,7 +294,7 @@ export function HomePage() {
               <div className="mt-12 border-t border-[#171717]/15 pt-5 lg:mt-20">
                 <div className="flex items-center justify-between gap-2 font-mono text-[10px] tracking-[0.2em] text-[#A7A19A] uppercase">
                   <span>Featured Specimen · Plate 01</span>
-                  <span className="text-[#E34832]">Available</span>
+                  <span className="text-[#B94E35]">Available</span>
                 </div>
                 <p className="mt-2 font-serif text-2xl text-[#171717]">
                   <Link
@@ -327,7 +350,7 @@ export function HomePage() {
                   <span className="font-hand text-xl text-[#171717]/80">
                     “{heroArtwork.title}” — {formatDimensions(heroArtwork.widthInches, heroArtwork.heightInches)}
                   </span>
-                  <span className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.2em] text-[#171717] uppercase transition-colors group-hover:text-[#E34832]">
+                  <span className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.2em] text-[#171717] uppercase transition-colors group-hover:text-[#B94E35]">
                     Enter Viewing Room
                     <ArrowRight className="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-x-1" />
                   </span>
@@ -347,7 +370,7 @@ export function HomePage() {
       >
         <div className="mb-10 grid gap-6 md:grid-cols-12 md:items-end">
           <div className="md:col-span-7">
-            <p className="font-mono text-[10px] tracking-[0.26em] text-[#E34832] uppercase">
+            <p className="font-mono text-[10px] tracking-[0.26em] text-[#B94E35] uppercase">
               Folio I · Selected Works
             </p>
             <h2 className="font-serif mt-2 text-4xl font-light tracking-[-0.015em] text-[#171717] sm:text-6xl">
@@ -399,7 +422,7 @@ export function HomePage() {
               <button
                 type="button"
                 onClick={handleClearAllFilters}
-                className="border-b-2 border-[#E34832] pb-1 font-mono text-[11px] tracking-[0.2em] uppercase transition-colors hover:text-[#E34832]"
+                className="border-b-2 border-[#B94E35] pb-1 font-mono text-[11px] tracking-[0.2em] uppercase transition-colors hover:text-[#B94E35]"
               >
                 Show All Works
               </button>
@@ -476,7 +499,7 @@ export function HomePage() {
 
             <div className="space-y-8 lg:col-span-8">
               <div>
-                <p className="font-mono text-[10px] tracking-[0.26em] text-[#E34832] uppercase">
+                <p className="font-mono text-[10px] tracking-[0.26em] text-[#B94E35] uppercase">
                   About the Artist · {settings.artistName}
                 </p>
                 <h2 className="font-serif mt-3 text-4xl font-light tracking-[-0.01em] text-[#171717] sm:text-6xl">
@@ -493,7 +516,7 @@ export function HomePage() {
 
               <div className="grid gap-8 border-t border-[#171717]/20 pt-8 sm:grid-cols-2">
                 <div>
-                  <span className="font-mono text-[10px] tracking-[0.2em] text-[#E34832] uppercase">
+                  <span className="font-mono text-[10px] tracking-[0.2em] text-[#B94E35] uppercase">
                     01 · About {settings.displayArtistName.split(' ')[0] || settings.displayArtistName}
                   </span>
                   <p className="mt-3 text-sm leading-relaxed text-[#171717]/80">
@@ -513,7 +536,7 @@ export function HomePage() {
               <div className="flex flex-wrap items-center gap-8 border-t border-[#171717]/20 pt-6">
                 <Link
                   to="/about"
-                  className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.2em] text-[#171717] uppercase underline decoration-[#E34832] decoration-2 underline-offset-4 transition-colors hover:text-[#E34832]"
+                  className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.2em] text-[#171717] uppercase underline decoration-[#B94E35] decoration-2 underline-offset-4 transition-colors hover:text-[#B94E35]"
                 >
                   Read Full Profile →
                 </Link>
@@ -558,7 +581,7 @@ export function HomePage() {
               </div>
               <Link
                 to="/journal"
-                className="font-mono text-[11px] tracking-[0.2em] text-[#171717] uppercase underline decoration-[#E34832] decoration-2 underline-offset-4 hover:text-[#E34832]"
+                className="font-mono text-[11px] tracking-[0.2em] text-[#171717] uppercase underline decoration-[#B94E35] decoration-2 underline-offset-4 hover:text-[#B94E35]"
               >
                 All Journal Entries →
               </Link>
@@ -614,7 +637,7 @@ export function HomePage() {
                     <div className="mt-5">
                       <Link
                         to={`/journal/${entry.slug}`}
-                        className="inline-flex items-center gap-1.5 font-mono text-[10px] tracking-[0.18em] text-[#171717] uppercase underline decoration-[#171717]/30 underline-offset-4 hover:text-[#E34832] hover:decoration-[#E34832]"
+                        className="inline-flex items-center gap-1.5 font-mono text-[10px] tracking-[0.18em] text-[#171717] uppercase underline decoration-[#171717]/30 underline-offset-4 hover:text-[#B94E35] hover:decoration-[#B94E35]"
                       >
                         Read Entry →
                       </Link>
@@ -643,7 +666,7 @@ export function HomePage() {
           <div className="flex flex-wrap items-center gap-6">
             <Link
               to="/commission"
-              className="bg-[#E34832] px-7 py-4 font-mono text-[11px] font-medium tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#E9C943] hover:text-[#171717]"
+              className="bg-[#B94E35] px-7 py-4 font-mono text-[11px] font-medium tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#E9C943] hover:text-[#171717]"
             >
               Request Commission
             </Link>

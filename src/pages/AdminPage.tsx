@@ -32,7 +32,7 @@ export function AdminPage() {
     <div className="mx-auto max-w-7xl overflow-x-hidden px-4 py-10 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-center justify-between gap-4 border border-[#E9C943] bg-white px-4 py-3">
         <div className="flex items-center gap-2.5 text-xs text-[#171717]">
-          <ShieldAlert className="h-4 w-4 shrink-0 text-[#E34832]" />
+          <ShieldAlert className="h-4 w-4 shrink-0 text-[#B94E35]" />
           <span className="font-mono font-medium tracking-[0.12em] uppercase">
             Local Demo — Not Protected for Production
           </span>
@@ -44,8 +44,8 @@ export function AdminPage() {
 
       <div className="mt-6 flex flex-col justify-between gap-4 border-b border-[#171717]/15 pb-4 sm:flex-row sm:items-end">
         <div>
-          <p className="font-mono text-[10px] tracking-[0.2em] text-[#E34832] uppercase">
-            Studio Management
+          <p className="font-mono text-[10px] tracking-[0.2em] text-[#B94E35] uppercase">
+            {settings.artistName} · Studio Management
           </p>
           <h1 className="font-serif mt-1 text-3xl text-[#171717]">Artist Admin Dashboard</h1>
         </div>

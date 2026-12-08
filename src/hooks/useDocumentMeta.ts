@@ -5,6 +5,7 @@ interface DocumentMetaOptions {
   description: string;
   canonicalPath?: string;
   ogImage?: string;
+  siteName?: string;
   jsonLd?: Record<string, unknown> | null;
 }
 
@@ -23,11 +24,13 @@ export function useDocumentMeta({
   description,
   canonicalPath,
   ogImage,
+  siteName = "Sid's Artverse",
   jsonLd,
 }: DocumentMetaOptions): void {
   useEffect(() => {
     document.title = title;
     upsertMeta('meta[name="description"]', 'name', 'description', description);
+    upsertMeta('meta[property="og:site_name"]', 'property', 'og:site_name', siteName);
     upsertMeta('meta[property="og:title"]', 'property', 'og:title', title);
     upsertMeta('meta[property="og:description"]', 'property', 'og:description', description);
     upsertMeta('meta[property="og:type"]', 'property', 'og:type', 'website');
@@ -38,6 +41,7 @@ export function useDocumentMeta({
 
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
     const canonicalHref = canonicalPath ? `${origin}${canonicalPath}` : window.location.href;
+    upsertMeta('meta[property="og:url"]', 'property', 'og:url', canonicalHref);
     let canonicalLink = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!canonicalLink) {
       canonicalLink = document.createElement('link');
@@ -59,5 +63,5 @@ export function useDocumentMeta({
     } else if (existingScript) {
       existingScript.remove();
     }
-  }, [title, description, canonicalPath, ogImage, jsonLd]);
+  }, [title, description, canonicalPath, ogImage, siteName, jsonLd]);
 }

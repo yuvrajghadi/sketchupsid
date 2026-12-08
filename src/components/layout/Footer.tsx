@@ -11,13 +11,13 @@ export function Footer() {
       <div className="mx-auto max-w-[1400px] px-5 py-16 sm:px-8 lg:px-12 lg:py-20">
         <div className="grid gap-12 md:grid-cols-12">
           <div className="md:col-span-5">
-            <p className="font-mono text-[10px] tracking-[0.26em] text-[#E34832] uppercase">
-              Colophon · Studio Journal
+            <p className="font-mono text-[10px] tracking-[0.26em] text-[#B94E35] uppercase">
+              Studio Portfolio · {settings.displayArtistName}
             </p>
-            <p className="mt-3 font-sans text-3xl font-bold tracking-[0.18em] uppercase">
+            <p className="mt-2 font-serif text-3xl font-light tracking-[-0.01em] text-[#171717] sm:text-4xl">
               {settings.artistName}
             </p>
-            <p className="font-hand mt-2 text-2xl text-[#171717]/80">
+            <p className="mt-1.5 font-mono text-[11px] tracking-[0.14em] text-[#171717]/75 uppercase">
               {settings.tagline}
             </p>
           </div>
@@ -30,7 +30,7 @@ export function Footer() {
               <li>
                 <Link
                   to="/#collection"
-                  className="text-[#171717] transition-colors hover:text-[#E34832]"
+                  className="text-[#171717] transition-colors hover:text-[#B94E35]"
                 >
                   Gallery
                 </Link>
@@ -46,7 +46,7 @@ export function Footer() {
               <li>
                 <Link
                   to="/journal"
-                  className="text-[#171717] transition-colors hover:text-[#E34832]"
+                  className="text-[#171717] transition-colors hover:text-[#B94E35]"
                 >
                   Journal
                 </Link>
@@ -54,7 +54,7 @@ export function Footer() {
               <li>
                 <Link
                   to="/commission"
-                  className="text-[#171717] transition-colors hover:text-[#E34832]"
+                  className="text-[#171717] transition-colors hover:text-[#B94E35]"
                 >
                   Commissions
                 </Link>
@@ -83,7 +83,7 @@ export function Footer() {
                     href={`https://wa.me/${waDigits}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-[#171717] underline decoration-[#171717]/30 underline-offset-4 hover:decoration-[#E34832]"
+                    className="text-[#171717] underline decoration-[#171717]/30 underline-offset-4 hover:decoration-[#B94E35]"
                   >
                     WhatsApp: {settings.whatsappNumber}
                   </a>
@@ -93,7 +93,7 @@ export function Footer() {
                 <p>
                   <a
                     href={`mailto:${settings.email}`}
-                    className="text-[#171717] underline decoration-[#171717]/30 underline-offset-4 hover:decoration-[#E34832]"
+                    className="text-[#171717] underline decoration-[#171717]/30 underline-offset-4 hover:decoration-[#B94E35]"
                   >
                     {settings.email}
                   </a>
@@ -117,7 +117,7 @@ export function Footer() {
 
         <div className="mt-14 flex flex-col items-start justify-between gap-3 border-t border-[#171717]/15 pt-6 font-mono text-[11px] text-[#A7A19A] sm:flex-row sm:items-center">
           <p>
-            © {new Date().getFullYear()} {settings.artistName.toUpperCase()} · {settings.displayArtistName}
+            © {new Date().getFullYear()} {settings.artistName} · {settings.displayArtistName}
           </p>
           <p>{settings.location}</p>
         </div>

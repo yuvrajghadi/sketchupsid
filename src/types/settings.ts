@@ -1,5 +1,5 @@
 export interface ArtistSettings {
-  artistName: string; // Studio brand name (e.g. SKETCH_UP_SID)
+  artistName: string; // Studio brand name (e.g. Sid's Artverse)
   displayArtistName: string; // Artist personal name (e.g. Siddhesh Gaonkar)
   studioTitle: string;
   tagline: string;

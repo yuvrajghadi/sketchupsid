@@ -14,8 +14,8 @@ interface ArtworkCardProps {
 const STATUS_META: Record<Artwork['status'], { label: string; dotClass: string; textClass: string }> = {
   available: {
     label: 'Available',
-    dotClass: 'bg-[#E34832]',
-    textClass: 'text-[#E34832]',
+    dotClass: 'bg-[#B94E35]',
+    textClass: 'text-[#B94E35]',
   },
   sold: {
     label: 'Private Collection',
@@ -83,7 +83,7 @@ export function ArtworkCard({
         {/* Expressive Hover Reveal Stamp */}
         <div className="pointer-events-none absolute right-4 bottom-4 flex items-center gap-2 border border-[#171717] bg-[#F4EBDD] px-3.5 py-1.5 font-mono text-[10px] tracking-[0.2em] text-[#171717] uppercase opacity-0 transition-all duration-300 group-hover:opacity-100">
           <span>View Artwork</span>
-          <ArrowRight className="h-3 w-3 text-[#E34832]" />
+          <ArrowRight className="h-3 w-3 text-[#B94E35]" />
         </div>
       </Link>
 
@@ -127,7 +127,7 @@ export function ArtworkCard({
           </span>
           <Link
             to={`/artwork/${artwork.slug}`}
-            className="inline-flex items-center gap-1.5 font-mono text-[10px] tracking-[0.18em] text-[#171717] uppercase underline decoration-[#171717]/30 underline-offset-4 transition-colors hover:text-[#E34832] hover:decoration-[#E34832]"
+            className="inline-flex items-center gap-1.5 font-mono text-[10px] tracking-[0.18em] text-[#171717] uppercase underline decoration-[#171717]/30 underline-offset-4 transition-colors hover:text-[#B94E35] hover:decoration-[#B94E35]"
           >
             View Artwork →
           </Link>

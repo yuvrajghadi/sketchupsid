@@ -14,6 +14,7 @@ export function ArtworkImage({
   className = '',
   imgClassName = '',
   alt,
+  priority = false,
 }: ArtworkImageProps) {
   const [failed, setFailed] = useState(false);
 
@@ -42,8 +43,8 @@ export function ArtworkImage({
       <img
         src={artwork.imageUrl}
         alt={alt ?? `${artwork.title} — ${artwork.medium}`}
-        loading="eager"
-        decoding="sync"
+        loading={priority ? 'eager' : 'lazy'}
+        decoding={priority ? 'sync' : 'async'}
         onError={() => {
           if (!failed) {
             setFailed(true);
