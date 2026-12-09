@@ -2,22 +2,25 @@ import type { Artwork } from '../types/artwork';
 import type { FrameCreateInput, FrameMolding, FrameUpdateInput } from '../types/framing';
 import { storageRepository } from './storageService';
 
+export function filterCompatibleFrames(frames: FrameMolding[], artwork: Artwork): FrameMolding[] {
+  return frames.filter((frame) => {
+    if (frame.isFloater && !artwork.isStretchedCanvas) {
+      return false;
+    }
+    if (artwork.isStretchedCanvas && !frame.compatibleWithCanvas) {
+      return false;
+    }
+    return true;
+  });
+}
+
 export const frameService = {
   list(): FrameMolding[] {
     return storageRepository.getFrames();
   },
 
   listCompatibleForArtwork(artwork: Artwork): FrameMolding[] {
-    const all = storageRepository.getFrames();
-    return all.filter((frame) => {
-      if (frame.isFloater && !artwork.isStretchedCanvas) {
-        return false;
-      }
-      if (artwork.isStretchedCanvas && !frame.compatibleWithCanvas) {
-        return false;
-      }
-      return true;
-    });
+    return filterCompatibleFrames(storageRepository.getFrames(), artwork);
   },
 
   getById(id: string | null): FrameMolding | null {

@@ -1,64 +1,85 @@
-# SKETCHUPSID — Phase 4.0 Data Migration & Rollback Plan
+# Sid's Artverse — Phase 4 Data Migration & Rollback Plan
 
-**Objective:** Migrate all existing studio data (catalog works, frames, artist profile, journal drafts/posts, and any local inquiries) cleanly from `localStorage` and `src/data/seedData.ts` into PostgreSQL + Object Storage with **zero data loss, zero duplicate records, and full rollback safety**.
-
----
-
-## 1. Data Inventory to Migrate
-
-| Source | Record Count / Keys | Target Table(s) / Bucket | Special Migration Notes |
-|---|---|---|---|
-| **Seed / Local Artworks** (`SEED_ARTWORKS` + `art_gallery_catalog_v1`) | `13` works + any admin-created customs | `artworks`, `artwork_print_sizes`, `artwork_images` | Ignore Phase 1 `LEGACY_PLACEHOLDER_IDS`; preserve `isProvisional`, `category`, `sort_order` |
-| **Artwork Media Assets** (`public/artworks/*` + uploaded `data:image/*` Base64 URLs) | `13` referenced studio files (`20261206_111834.jpg` = 5.24 MB) + inline uploads | Supabase Storage (`artwork-originals`, `artwork-public`) + `artwork_images` | Store original uncropped file intact; generate web derivatives (`display`, `thumb`) preserving aspect ratio |
-| **Frame Profiles** (`SEED_FRAMES` + `art_gallery_frames_v1`) | `7` profiles + custom moldings | `frame_profiles` | Preserve `id` -> `legacy_id` and unique `sku` (`FLT-WAL-01`, etc.) so existing URLs (`?frame=frame-natural-oak`) keep working |
-| **Artist Settings** (`DEFAULT_ARTIST_SETTINGS` + `art_gallery_settings_v1`) | `1` profile record | `studio_settings` (`id = 1`) | If `artistPortraitUrl` is a Base64 Data URL, extract & upload to storage rather than storing Base64 text in DB |
-| **Studio Journal** (`art_gallery_journal_v1`) | Drafts + published entries | `journal_entries` | Preserve `status` (`draft` vs `published`), `created_at`, `published_at`, `tags`, and extract Base64 `coverImageUrl` to storage |
-| **Customer Inquiries** (`art_gallery_leads_v1`) | Any leads saved on Admin device | `customer_inquiries`, `inquiry_framing_configs` | Reconcile `selectedFrameSKU` -> `frame_profile_id` and `artworkTitle`/`artworkId` -> `artwork_id` (`NULL` if custom commission) |
+**Objective:** Migrate all existing studio data (`localStorage` + `src/data/seedData.ts` + `public/artworks/*`) into the reconciled PostgreSQL Commerce Schema (`paise`, separated artist/studio identity, inventory rows, normalized customer inquiries, and storage derivatives) with **zero data loss, zero silent overwrites, zero duplicate rows, and full reversibility**.
 
 ---
 
-## 2. Step-by-Step Migration Procedure
+## 1. Local Provider Preservation (`VITE_DATA_PROVIDER=local|supabase`)
 
-### Phase A: Pre-Migration Snapshot Backup (Mandatory)
-1. **Export Local Browser State**: Before switching the production toggle off `localStorage`, add an Admin **"Export Full Studio Backup (JSON)"** action (Phase 4.1) capturing all 5 `art_gallery_*_v1` keys with timestamped filename (`sketchupsid-local-backup-YYYYMMDD-HHMM.json`).
-2. **Verify Static Assets**: Archive `public/artworks/*` untouched in Git/backup storage prior to derivative generation.
-
-### Phase B: Idempotent Seed & Asset Bootstrap (CLI Script)
-1. Provision schema DDL & RLS via versioned SQL migrations (`supabase/migrations/`).
-2. Run seed bootstrap script (`scripts/migrate-seed-to-supabase.ts`, **dry-run first**, then commit):
-   - Uploads each studio artwork asset to `artwork-originals` (original uncropped file) and generates aspect-locked `display` (max `1800px` WebP/JPEG) + `thumb` (max `720px` WebP/JPEG) in `artwork-public`.
-   - Upserts `frame_profiles` keyed by `legacy_id` (`ON CONFLICT (legacy_id) DO NOTHING`).
-   - Upserts `artworks` keyed by `legacy_id`, preserving exact URL `slug` values (`chhatrapati-shivaji-maharaj`, etc.) so Phase 3.2 shared URLs never break.
-   - Upserts `artwork_print_sizes` keyed by `(artwork_id, code)`.
-   - Upserts `studio_settings` singleton (`id = 1`) **only if row does not yet exist**, never overwriting later edits.
-
-### Phase C: Browser `localStorage` → Backend Import Wizard (Admin-Only)
-1. When the artist signs in to `/admin` for the first time after backend launch, a non-destructive **"Import Existing Browser Data"** panel scans `art_gallery_*_v1` in that browser (if non-empty and unmigrated).
-2. **Dry-Run Preview First**: Displays counts and detects collisions before writing:
-   - Matches artworks by `legacy_id` or `slug`. If `art_gallery_catalog_v1` matches untouched seed values, marks as "Already Seeded — Skip"; if custom artworks or modified prices exist, flags them for explicit Admin confirmation ("Import New" vs "Skip Existing").
-   - Matches frames by `legacy_id` or `sku` (skip duplicates cleanly).
-   - Matches journal entries by `legacy_id` or `slug` (preserves both `draft` and `published` entries + `publishedAt`).
-   - Matches leads by `legacy_id` (generating deterministic `reference_code` like `MIG-<legacy_id>` so re-running imports is strictly idempotent).
-   - Converts any inline `data:image/*` Base64 Data URLs into real object storage uploads during import.
-3. Marks browser migration state only **after** HTTP `200/201` confirmation, and writes a `system_migration` entry to `audit_logs`.
-
-### Phase D: Dual-Mode Transition Flag
-- Introduce `VITE_DATA_PROVIDER=local | supabase` (`local` kept intact for automated unit tests and offline local development until Phase 4.4 cutover is verified).
-- **Never delete `storageService.ts` prematurely**: retain `localStorage` implementation cleanly behind the repository interface until production verification passes and artist signs off.
+- Keep [storageService.ts](file:///c:/webdevelopement/theartist/src/services/storageService.ts) intact behind an asynchronous repository provider boundary (`VITE_DATA_PROVIDER`).
+- `local` remains the active provider during offline development, Vitest unit tests, and pre-cutover verification.
+- `supabase` is enabled for production only after dry-run parity checks, negative RLS tests, and explicit client approval pass.
 
 ---
 
-## 3. Rollback Strategy
+## 2. Exact Field Mapping & Conversion Rules
 
-| Failure Scenario | Immediate Rollback Action | Data Loss Risk |
+### 2.1 Monetary Conversion (`INR` -> `paise BIGINT`)
+- Conversion factor: **`1 INR = 100 paise`** (`BigInt(Math.round(inr)) * 100n`).
+- If `basePriceINR`, `widthInches`, `heightInches`, or `depthInches` on any custom/imported record is missing or undefined, store SQL **`NULL`** — never silently coerce an unknown dimension or price to `0`.
+- For framing quotation parity, preserve exact integer calculations (`Math.ceil(perimeterFeet)` and per-line `Math.round()` semantics) before scaling INR totals to integer paise.
+
+### 2.2 Artist & Studio Identity Normalization (`studio_settings`)
+| Source (`ArtistSettings` / `seedData.ts`) | Target (`studio_settings` column) | Canonical Value |
 |---|---|---|
-| **Schema / RLS bug discovered post-migration** | 1. Revert frontend deployment on Vercel to previous Phase 3.5 build (1-click instant rollback) OR flip `VITE_DATA_PROVIDER=local`.<br/>2. Run SQL down-migration on staging/dev or restore Supabase automated daily backup snapshot. | None to existing pre-cutover `localStorage` data (which stays untouched unless manually cleared). |
-| **Post-launch inquiry failure on `submit-inquiry`** | Keep collector's WhatsApp URL generation functional as fallback if DB insert fails (surface warning banner + still enable manual WhatsApp contact link so no collector is stranded). | Collector can still reach WhatsApp while Edge Function logs alert. |
-| **Corrupted image derivative upload** | Originals reside untouched in private `artwork-originals` bucket — re-run non-destructive derivative generator from original files. | Zero loss of original artwork files. |
+| `settings.displayArtistName` | `artist_name` & `display_artist_name` | `"Siddhesh Gaonkar"` |
+| `settings.artistName` | `studio_name` | `"Sid's Artverse"` |
+| `settings.studioTitle` | `studio_title` | `"Siddhesh Gaonkar · Virar, Maharashtra, India"` |
+| `settings.tagline` / `settings.heroHeadline` | `tagline` / `hero_headline` | `"Where imagination becomes art."` |
+| Editorial narrative fields | `artist_biography`, `artist_philosophy`, `painting_techniques`, `exhibition_info`, `email`, `instagram_url`, `location`, `whatsapp_number` | Preserved verbatim (Data URL portrait uploaded to storage -> `artist_portrait_path`) |
+| `MATBOARD_RATE_PER_SQFT_INR` (`120`) | `mat_price_per_sqft_paise` | `12000` (`₹120.00/sq.ft`) |
+| `GLAZING_OPTIONS` ([pricing.ts](file:///c:/webdevelopement/theartist/src/utils/pricing.ts)) | `glazing_rates` (`JSONB`) | Preserved IDs (`none`: `0`, `clear-acrylic`: `15000`, `museum-glass`: `32000` paise/sq.ft) |
+| Tax, Shipping, COD, Checkout gate | `tax_configuration`, `shipping_configuration`, `cod_configuration`, `checkout_enabled` | Unapproved -> `{"approved":false}` & **`checkout_enabled = false`** |
+
+### 2.3 Artwork & Print Edition Mapping (`artworks`, `artwork_print_sizes`, `inventory`)
+- Preserve `id` -> `artworks.legacy_id` (`art-sketchupsid-shivaji`, etc.), `slug`, `title`, `description`, `provenance`, `medium`, `category`, `year`, `width_inches`, `height_inches`, `depth_inches`, `is_stretched_canvas`, `is_provisional`, `featured -> is_featured`, and original catalogue order -> `sort_order`.
+- Normalize `artworks.artist_name` to **`"Siddhesh Gaonkar"`**.
+- Convert `basePriceINR` (`25000`) -> `base_price_paise` (`2500000`).
+- Map `status`:
+  - `'available'` -> `availability_status = 'available'` + `inventory` (`tracking_mode = 'unique_original'`, provisional `quantity_available = 1` pending artist confirmation).
+  - `'sold'` -> `availability_status = 'sold'` + `inventory` (`tracking_mode = 'unique_original'`, `quantity_available = 0`, `quantity_sold = 1`).
+  - `'print_edition'` -> `availability_status = 'available'` + child rows in `artwork_print_sizes` preserving `code` (`'print-sm'`, `'print-md'`, `'print-lg'`), dimensions, `price_paise = priceINR * 100`, `edition_limit = NULL` (until artist confirms edition caps), and corresponding `inventory` row per `print_size_id` (`tracking_mode = 'limited_edition'` or `'unlimited_commission'` per artist confirmation).
+
+### 2.4 Frame Profile Mapping (`frame_profiles`)
+- Preserve `id` -> `legacy_id` (`frame-natural-oak`, etc.) and unique `sku` (`OAK-NAT-03`, etc.) so shared framing URLs (`?customize=frame&frame=frame-natural-oak`) remain valid.
+- Map all visual attributes required by Canvas/Three.js renderers: `style`, `border_width_inches`, `depth_inches`, `primary_color_hex`, `secondary_color_hex`, `grain_pattern`, `is_floater`, `compatible_with_canvas`, `description`, plus new `material` and `finish` fields populated non-destructively from existing style/grain metadata.
+- Convert `pricePerRunningFootINR` -> `price_per_running_foot_paise` (`* 100`).
+
+### 2.5 Journal & Inquiry Mapping
+- **Journal (`art_gallery_journal_v1` -> `journal_entries`):** Preserve `legacy_id`, `slug`, `title`, `excerpt`, `content`, `tags`, `status` (`draft` | `published`), `published_at`, `created_at`, `updated_at`. Any Base64 Data URL in `coverImageUrl` is decoded & uploaded into `journal-media` bucket -> `cover_image_path`.
+- **Inquiries (`art_gallery_leads_v1` -> `customers`, `customer_inquiries`, `inquiry_framing_configs`):**
+  - Create/match `customers` row per legacy lead (`auth_user_id = NULL`, normalized E.164/digit `phone`, optional `email`).
+  - Map `inquiryType`: `'acquisition'` -> `'custom_framing'` (if `selectedFrameSKU !== 'UNFRAMED'`) or `'artwork'`; `'commission_or_print'` -> `'commission'`.
+  - Generate `inquiry_number` (e.g. `MIG-INQ-<legacy_id>`) and set `legacy_id` for idempotency.
+  - Snapshot full `PriceBreakdown` + selected frame/mat/glazing/print configuration into `inquiry_framing_configs.configuration_snapshot` (`JSONB`) and `estimated_total_paise = totalPriceINR * 100` (NULL if bespoke commission `0` where pricing is discussed with artist).
 
 ---
 
-## 4. Duplicate Prevention Guarantees
-1. Unique DB constraints on `artworks(legacy_id)`, `artworks(slug)`, `frame_profiles(legacy_id)`, `frame_profiles(sku)`, `journal_entries(legacy_id)`, `journal_entries(slug)`, and `customer_inquiries(legacy_id)`.
-2. All import steps use `ON CONFLICT DO NOTHING` / explicit diff confirmation rather than blind `UPSERT` overwrites.
-3. Frame IDs (`frame-natural-oak`, etc.) and artwork slugs are preserved verbatim or mapped via `legacy_id` lookup so bookmarked URL framing configurations (`?customize=frame&frame=frame-natural-oak&mat=1.5`) remain 100% compatible.
+## 3. Artwork Image Migration & Derivative Pipeline
+
+1. **Master Preservation (`artwork-originals` bucket):** Upload all 13 active raster files from `public/artworks/` (including untouched `5.24 MB` `20261206_111834.jpg`) plus any Admin Data URL uploads as original files without cropping or overwriting. (`image4.jpeg` unreferenced in seed data awaits artist instruction.)
+2. **Public Derivatives (`artwork-display` & `artwork-thumbnails`):** Generate aspect-ratio-locked WebP + JPEG fallback derivatives (`display`: max `1800px` longest edge `< 350 KB`; `thumb`: max `720px` longest edge `< 90 KB`) preserving exact `natural_width` and `natural_height`.
+3. Link paths in `artwork_images` (`original_path`, `display_path`, `thumbnail_path`, `alt_text`, `sort_order`).
+
+---
+
+## 4. Migration Execution Sequence & Conflict Resolution
+
+1. **Pre-Migration Backup Export:** Export full browser `localStorage` snapshot (`art_gallery_*_v1`) as timestamped JSON (`sids-artverse-local-backup-YYYYMMDD-HHMM.json`) and tag current Git HEAD.
+2. **Dry-Run Seed Script (`migrate-seed-to-supabase --dry-run`):** Report planned inserts, paise conversions, and derivative sizes without mutating database state.
+3. **Database Migration Apply & Seed Commit:** Apply Phase 4.1A SQL schema migrations + run idempotent seed upsert keyed by `legacy_id` (`ON CONFLICT (legacy_id) DO NOTHING`).
+4. **Admin Browser-Local Import Wizard (Dry-Run + Diff UI):**
+   - When Siddhesh logs into `/admin`, compare local browser entries against PostgreSQL by `legacy_id`, `slug`, and `sku`.
+   - Never silently overwrite existing DB rows or browser-local edits: display conflicts side-by-side (`Keep DB`, `Import New as Copy`, or `Apply Explicit Update`).
+   - Record migration actions in `audit_logs`.
+5. **Verification Gate:** Verify row counts, non-null paise invariants (`SELECT count(*) WHERE ...`), framing quote parity, image HTTP `200` loads, and public/admin E2E flows before flipping `VITE_DATA_PROVIDER=supabase`.
+
+---
+
+## 5. Rollback Procedure
+
+| Failure Scenario | Immediate Action | Data Integrity Guarantee |
+|---|---|---|
+| **Provider cutover regression discovered in UI** | Switch `VITE_DATA_PROVIDER=local` or rollback Vercel deployment to prior release | Pre-migration `localStorage` keys & JSON backup remain untouched |
+| **Migration script partial failure / corrupt batch** | Run transaction rollback or restore Supabase Pro daily DB snapshot + re-verify dry-run diff | Zero duplicate rows due to `legacy_id` & `slug` unique constraints |
+| **Broken/distorted image derivative** | Originals preserved verbatim in private `artwork-originals`; regenerate derivatives and update `display_path`/`thumbnail_path` | Original client artwork pixels never altered |

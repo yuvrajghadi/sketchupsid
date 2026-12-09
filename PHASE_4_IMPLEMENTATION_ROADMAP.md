@@ -1,122 +1,81 @@
-# SKETCHUPSID — Phase 4 Implementation Roadmap, Storage Pipeline & Operations
+# Sid's Artverse — Phase 4 Implementation Roadmap, Policies & Operational Governance
 
 ---
 
-## 1. Artwork Image Storage & Optimization Pipeline
+## 1. Business Policies Requiring Artist Approval (Pre-Checkout Gate)
 
-### 1.1 Bucket Topology & Asset Rules
-| Bucket | Access Policy | Contents | Cache-Control |
+**Hard Rule:** Do **not** set `studio_settings.checkout_enabled = true` until Siddhesh Gaonkar explicitly approves every item below. Inquiry & portfolio workflows operate safely with `checkout_enabled = false`.
+
+| Policy / Data Area | Current Status | Unresolved Questions Requiring Client Sign-Off |
+|---|---|---|
+| **Provisional Artworks (All 13 Records)** | `is_provisional = true` | Confirm exact title, medium, creation year, price (INR), availability (`available`, `sold`, `commission_only`), and dimensions — notably Plate 03 (`image15.jpeg`) and Plate 13 (`image14.jpeg`) where image ratio is portrait (`~0.70`) vs `14"×14"`. Also confirm disposition of unlinked `public/artworks/image4.jpeg`. |
+| **Inventory Classification per Work** | Unassigned in `localStorage` | Classify each artwork: `unique_original` (qty = 1), `limited_edition` (exact `edition_limit` per print size), or `unlimited_commission`. |
+| **GST / Tax Policy (`tax_configuration`)** | Unapproved | Is artwork/framing exempt, GST-inclusive, or GST-exclusive (+ rate % / SAC/HSN handling)? |
+| **Shipping Charges (`shipping_configuration`)** | Unapproved (deferred to inquiry) | Flat rates, weight/dimension/crating tiers, domestic India zones, international shipping rules, or free-shipping thresholds. |
+| **COD Policy (`cod_configuration`)** | Unapproved / disabled | Is COD enabled? Allowed for custom-framed or high-value originals? Eligible PIN codes / max cart value? Applicable COD fee (paise)? |
+| **Reservation Duration** | Proposed default `10–15 min` | Exact hold duration for `pending_payment` online checkouts before automatic inventory release. |
+| **Cancellation, Refund & Return Policies** | Unapproved | Pre-shipment cancellation window, non-refundable custom framing rules (if bespoke frame cut started), transit damage claims, and processing timelines. |
+| **Delivery Estimates** | Unapproved | Realistic dispatch timelines separately for unframed works vs. custom-framed pieces. |
+| **Razorpay Merchant Onboarding** | Not started | Live Razorpay business KYC, Merchant ID, webhook setup, and settlement bank details. |
+
+---
+
+## 2. Shipping Architecture (Manual Launch -> Future Courier Adapter)
+
+### Initial Phase 4.6 Launch (Manual Fulfillment)
+- Artist uses `/admin` Shipping management to: mark order `ready_to_ship`, choose courier manually, input tracking number & tracking URL, record dispatch timestamp (`shipped`), update delivery status (`in_transit`, `out_for_delivery`, `delivered`, `delivery_failed`, `returned`), and append `shipment_events`.
+
+### Future Provider-Neutral Shipping Adapter
+- Introduce a TypeScript `ShippingProviderAdapter` interface isolated in backend Edge Functions:
+  - `calculateRates(addressSnapshot, dimensions, insuredValuePaise)`
+  - `checkServiceability(postalCode, paymentMethod)`
+  - `createShipment(orderId)`
+  - `generateLabel(shipmentId)`
+  - `syncTracking(shipmentId)` -> writes `shipment_events` cleanly without coupling `orders`/`shipments` tables to a single vendor.
+- **Invariant:** Shipping events update fulfillment/delivery status only; **a courier webhook may never unilaterally alter `orders.payment_status` for online payments** (COD remittance requires explicit confirmation).
+
+---
+
+## 3. Phased Implementation Roadmap (Phase 4.1A – Phase 4.7)
+
+| Phase | Scope & Deliverables | Engineering Prerequisites | Client / Business Gate |
 |---|---|---|---|
-| `artwork-originals` | **Private** (`artist_admin` signed read/write only) | Unaltered high-res studio originals (e.g. `5694×5738 px` `20261206_111834.jpg`, raw artist uploads `<= 15 MB`) | `private, max-age=3600` |
-| `artwork-public` | **Public CDN Read** / Authenticated Admin Write | Non-destructive web derivatives (`display`, `thumb`), published journal covers, artist portrait | `public, max-age=31536000, immutable` |
-
-### 1.2 Non-Destructive Derivative Specification
-Never crop, stretch, or overwrite the artist's original file:
-- **`display` derivative**: Max `1800px` longest edge (`WebP` + `JPEG` fallback), strict original pixel aspect ratio locked, sRGB color space — powers Fullscreen Lightbox, Artwork Detail, 2D Canvas Framing, and 3D Three.js textures. Target `< 350 KB`.
-- **`thumb` derivative**: Max `720px` longest edge (`WebP`), strict original pixel aspect ratio locked — powers Homepage Archive plates and Admin thumbnails. Target `< 90 KB`.
-- Browser delivery leverages `<picture>` (or content-negotiated WebP/AVIF via CDN/Supabase Storage Transform on Pro) + `priority`-aware `loading="eager" | "lazy"` in [ArtworkImage.tsx](file:///c:/webdevelopement/theartist/src/components/common/ArtworkImage.tsx).
-
----
-
-## 2. Frontend Service Abstraction Strategy (Zero UI Regression)
-
-Currently all pages/components read synchronously from [storageService.ts](file:///c:/webdevelopement/theartist/src/services/storageService.ts). Introducing an async repository interface prevents rewriting Canvas/3D/pricing components:
-
-```mermaid
-flowchart LR
-    UI["Pages & Framing Components<br/>(Pricing & Canvas/3D math unchanged)"]
-    Services["Domain Facades / Hooks<br/>artworkService, frameService, journalService,<br/>leadService, useArtistSettings"]
-    Interface["Async GalleryDataProvider Interface"]
-    LocalAdapter["LocalStorageAdapter<br/>(Retained for unit tests & dev fallback)"]
-    SupabaseAdapter["SupabaseAdapter<br/>(Public RLS Reads + Edge Fn Writes + Admin JWT)"]
-
-    UI --> Services --> Interface
-    Interface -->|VITE_DATA_PROVIDER=local| LocalAdapter
-    Interface -->|VITE_DATA_PROVIDER=supabase| SupabaseAdapter
-```
-
-### Key Frontend Compatibility Rules
-1. Keep [pricing.ts](file:///c:/webdevelopement/theartist/src/utils/pricing.ts) (`calculateFramingQuotation`) pure and synchronous — share the exact same TypeScript module between frontend preview/quotation UI and server-side Edge Function calculation so WhatsApp quotes never drift.
-2. Wrap initial page/detail loads (`HomePage`, `ArtworkDetailPage`, `JournalPage`, `JournalDetailPage`) with lightweight in-memory cache + loading skeleton placeholders matching existing `#E8DFD0` paper frames so zero layout shift occurs.
-3. Preserve URL query parameters (`?q=&medium=&status=&collection=&sort=`, `?customize=frame&frame=&mat=&matColor=&glazing=&view=&print=`) cleanly, matching frames by `legacy_id` or `uuid` during hydration.
+| **Phase 4.1A**<br/>Schema & Security Foundation | Author versioned Supabase SQL migrations (`22` tables, UUIDs, `BIGINT` paise, FKs, `CHECK` constraints, `inventory` unique locks), `is_artist_admin()`, RLS policies, storage buckets, and out-of-band `admin_users` provisioning. | Supabase project provisioned; zero frontend changes yet. | None (safe dev foundation; `checkout_enabled = false`). |
+| **Phase 4.1B**<br/>RLS & Auth Verification | Execute automated negative security test suite (**SEC-01`..`SEC-12**) against staging DB: verify customer isolation, zero `anon` read on PII/payments/orders, anti-escalation checks, and private bucket blocks. | Phase 4.1A SQL deployed cleanly. | All 12 security assertions pass 100%. |
+| **Phase 4.2**<br/>Supabase Adapter & Migration | Build async `GalleryDataProvider` (`VITE_DATA_PROVIDER=local|supabase`), integer INR <-> paise boundary helpers, idempotent seed script, aspect-locked `display`/`thumbnail` WebP/JPEG generator (keeping originals untouched), and Admin localStorage backup + dry-run Import Wizard. Preserve `studio_settings.artist_name` vs `studio_name`. | Phase 4.1B passed. | Existing 34+ Vitest tests & UI previews pass in both `local` and `supabase` modes. |
+| **Phase 4.3**<br/>Inquiry & Admin CRM | Deploy rate-limited `submit-inquiry` Edge Function (server-side quotation recalc + WhatsApp handoff), Admin Inquiry inbox (`new`..`converted`..`spam`), internal notes, formula-safe CSV export, and Artist-approved **Inquiry-to-Order conversion** (requires re-checking stock + fresh customer approval). | Phase 4.2 live; authenticated `/admin` gated with optional TOTP MFA. | Artist can authenticate cleanly, view leads centrally, and receive WhatsApp follow-ups. |
+| **Phase 4.4**<br/>Cart, Customer Accounts & Checkout | Implement Cart UI (client persisted + server-revalidated on checkout), optional Customer Signup/Login/Order History/Addresses, Guest checkout without forced registration + `get-guest-order` hashed token flow, `create-checkout` transactional inventory lock (`FOR UPDATE`), and unpaid reservation expiration cleanup job. | **Requires Artist Approvals:** provisional artwork catalog + inventory classification + GST + shipping + COD + reservation rules finalized. | Concurrent overselling stress test passes cleanly on staging. |
+| **Phase 4.5**<br/>Online Payments & COD | Integrate Razorpay payment creation (`create-payment`), raw-body HMAC `payment-webhook` idempotency (`payment_events`), `verify-payment-status` polling fallback, separate COD `pending_cod`/`collected` lifecycle, Admin `request-refund` reconciliation (`<= captured_paise`), and gateway test-mode E2E suite. | Razorpay merchant account KYC + sandbox/live keys & webhook secret provisioned. | Verified payment webhooks only mark `captured`; duplicate webhooks safely ignored; refunds reconciled. |
+| **Phase 4.6**<br/>Admin Orders & Shipping | Build unified 12-section Admin Console (Dashboard excluding pending/uncollected revenue, Orders, Inquiries, Artworks, Frames, Inventory, Customers, Payments/Refunds, Shipping, Journal, Settings, Audit Logs), manual courier dispatch, customer/guest tracking view, and provider-neutral shipping adapter stub. | Phases 4.4 & 4.5 complete. | Pre-shipment cancellations cleanly release inventory; address edits leave order snapshots immutable. |
+| **Phase 4.7**<br/>QA, Launch & Flip `checkout_enabled` | Full regression QA across Desktop (`1440×900`), Laptop (`1366×768`), Tablet (`768×1024`), Mobile (`390×844`), backup/restore drill, security headers (`CSP`, `HSTS`), Supabase Pro daily backups, flip `VITE_DATA_PROVIDER=supabase` and `checkout_enabled=true`. | Phases 4.1–4.6 complete + verified production billing (Supabase Pro `$25/mo`, commercial frontend hosting). | Final sign-off from Siddhesh Gaonkar. |
 
 ---
 
-## 3. Environment Variable Requirements
+## 4. Environment Variable Separation
 
-### Public Client Variables (`VITE_*` — safe to bundle in Vite SPA)
-| Variable | Purpose |
-|---|---|
-| `VITE_DATA_PROVIDER` | `'local'` (default in unit tests / offline dev) or `'supabase'` (staging/production) |
-| `VITE_SUPABASE_URL` | Supabase project HTTPS base URL |
-| `VITE_SUPABASE_ANON_KEY` | Public RLS-restricted `anon` key (can only read public catalog/journal/settings) |
-| `VITE_PUBLIC_SITE_URL` | Canonical production origin for OpenGraph / canonical links |
-
-### Private Server-Only Variables (Supabase Edge Functions / Vercel Secrets — NEVER prefix with `VITE_`)
-| Secret | Purpose |
-|---|---|
-| `SUPABASE_SERVICE_ROLE_KEY` | Used exclusively by server-side `submit-inquiry` & admin upload helper to insert inquiries and bypass public read block |
-| `ALLOWED_ORIGIN` | CORS strict origin allowlist (`https://sketchupsid...`) |
-| `RATE_LIMIT_SALT` | Secret salt for ephemeral IP hash rate-limiting |
+| Prefix / Scope | Variables | Exposure Rule |
+|---|---|---|
+| **Browser (`VITE_*`)** | `VITE_DATA_PROVIDER`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_PUBLIC_SITE_URL`, `VITE_RAZORPAY_KEY_ID` (public Checkout key only) | Safe in SPA bundle; never grants write access to leads, orders, or payments. |
+| **Server-Side Secrets (Edge Functions Only)** | `SUPABASE_SERVICE_ROLE_KEY`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RATE_LIMIT_SALT`, `ALLOWED_ORIGIN` | Strictly forbidden from `VITE_*`, client code, Git history, and public logs. |
 
 ---
 
-## 4. Infrastructure Costs (Verified Reference Figures)
-
-| Stage | Recommended Setup | Verified Monthly Cost | Important Caveats |
-|---|---|---|---|
-| **Development / Internal Testing** | Supabase Free + Vercel Hobby (non-commercial dev preview) | **`$0 / month`** | **Not production-safe:** Supabase Free pauses after **7 days** of inactivity and has **no automated backups**; Vercel Hobby terms forbid commercial use. |
-| **Production Baseline (Option A — Vercel)** | Supabase Pro (`$25/mo`) + Vercel Pro (`$20/mo`) | **`~$45 / month`** | Always-on Postgres (8 GB), 100 GB storage, 250 GB egress, daily 7-day DB backups, commercial license, 1 TB Vercel transfer. |
-| **Production Cost-Optimized (Option B — Cloudflare Pages)** | Supabase Pro (`$25/mo`) + Cloudflare Pages Paid (`$5/mo`) | **`~$30 / month`** *(or `$25/mo` within Pages Free quotas where applicable)* | Static Vite SPA works identically on Cloudflare Pages with zero egress overage fees; requires moving `vercel.json` SPA rewrite to `_redirects`. |
-
-*Note: External DNS/custom domain registration (~$10–$15/year) and optional transactional email notifications (if email alerts beyond WhatsApp are added later) are extra.*
+## 5. Pre-Authorization Check Before Starting Phase 4.1A
+1. Confirm Phase 4 Commerce schema & RLS architecture across `PHASE_4_*.md` documents.
+2. Provision staging Supabase project credentials out-of-band (kept strictly in local untracked secrets during Phase 4.1A).
+3. Prioritize artist sign-off on Section 1 business policies in parallel so Phases 4.1A–4.3 (Database, Auth, Inquiries, Portfolio Migration) can proceed without blocking on Razorpay KYC or GST decisions.
 
 ---
 
-## 5. Phased Implementation Plan
+## 6. Local Supabase Setup & Phase 4.1B Status
 
-### Phase 4.1 — Database Schema, Storage Buckets & Auth Provisioning
-- Initialize `supabase/` migrations with tables from `PHASE_4_DATABASE_SCHEMA.md` + RLS policies (`is_artist_admin()`).
-- Provision `artwork-originals` (private) and `artwork-public` (public) buckets.
-- Disable public Auth signups; provision artist Admin user + optional TOTP MFA.
-- Dry-run seed migration script (`SEED_ARTWORKS`, `SEED_FRAMES`, `DEFAULT_ARTIST_SETTINGS`, image derivatives).
-- **Gate:** Automated SQL/RLS negative tests prove `anon` cannot `SELECT` `customer_inquiries`, `audit_logs`, or `status = 'draft'` journal entries.
-
-### Phase 4.2 — Secure Inquiry Edge Function & Admin Auth UI
-- Build server-side `submit-inquiry` Edge Function sharing `calculateFramingQuotation()` rules, rate-limiting, validation, and `audit_logs` insertion.
-- Build `/admin/login` and `/admin/reset-password` flows; gate `AdminPage` behind verified Supabase session + `artist_admin` role check; add Logout control.
-- Add formula-safe CSV export and storage quota health handling across all forms.
-- **Gate:** Unauthorized `curl` requests to Admin APIs return `401/403`; tampered inquiry prices are overridden cleanly by server recalculation.
-
-### Phase 4.3 — Frontend Data Provider Cutover & Media Upload Pipeline
-- Introduce async repository adapter (`VITE_DATA_PROVIDER=local | supabase`), retaining `storageService.ts` strictly for test/dev mode.
-- Wire `HomePage`, `ArtworkDetailPage`, `JournalPage`, `JournalDetailPage`, `CommissionPage`, `AboutPage`, `ContactPage`, and all 5 Admin managers to async loading + optimistic UX feedback.
-- Upgrade `ArtworkManager` & `JournalManager` upload handlers to upload archival original + web derivatives directly via signed URLs instead of `localStorage` Base64.
-- **Gate:** Vitest suite + end-to-end Playwright/Puppeteer suite passes against staging backend across all 4 viewports (`1440×900`, `1366×768`, `768×1024`, `390×844`).
-
-### Phase 4.4 — Pre-Launch Client Migration, Data Sign-Off & Cutover
-- Add Admin **"Export Full Studio Backup (JSON)"** + **"Import Browser Data"** wizard.
-- Import Siddhesh Gaonkar's confirmed artwork metadata (resolving the 13 provisional works & Plate 03/13 aspect dimensions), unframed/framed pricing, and verified shipping policy copy.
-- Enable security headers (`CSP`, `HSTS`, `X-Frame-Options`), enable Supabase Pro daily backups, flip `VITE_DATA_PROVIDER=supabase` in production env.
-
-### Phase 4.5 — Post-Launch Hardening & Self-Hosted Fonts (Optional)
-- Self-host Cormorant Garamond, Space Grotesk, DM Mono, and Caveat WOFF2 font subsets in `public/fonts/` so typography works zero-latency offline without `fonts.googleapis.com` failures.
-- Darken `#A7A19A` metadata contrast to WCAG AA `>= 4.5:1` and add dedicated 404 route view.
-
----
-
-## 6. Testing Strategy (Phase 4.1–4.4)
-1. **Unit & Formula Parity Tests**: Existing Vitest pricing/validation suites continue green; add parity assertions verifying client `calculateFramingQuotation` equals Edge Function output on all frame/mat/glazing/sold/print permutations.
-2. **RLS & Security Penetration Tests**: Automated integration script executing anonymous requests against `customer_inquiries` (`SELECT`/`UPDATE`/`DELETE`), draft journal slugs, admin mutations, and malformed/oversized `.svg` upload rejections.
-3. **Browser Regression Suite**: Repeat full Chrome matrix (`1440×900`, `1366×768`, `768×1024`, `390×844`) covering offline fallback messages, signed-in Admin CRUD persistence across hard reload, and WhatsApp URL verification.
-
----
-
-## 7. Implementation Risks & Dependencies
-| Risk | Likelihood | Impact | Mitigation |
-|---|---|---|---|
-| **Supabase Free tier pauses in staging/UAT** | High | Medium | Explicitly upgrade to Supabase Pro (`$25/mo`) before public launch; test only on Free during active dev. |
-| **Client edits provisional catalog locally before cutover** | Medium | High | Ship Admin JSON Backup + Import Wizard before switching off `localStorage`. |
-| **Raw `20261206_111834.jpg` (5.24 MB) slows mobile loading** | High | Medium | Generate `display` (`~250 KB`) & `thumb` (`~70 KB`) WebP derivatives during Phase 4.1 asset migration while archiving raw file in `artwork-originals`. |
-| **Collector inquiry fails if backend temporarily unreachable** | Low | High | Keep non-blocking WhatsApp link fallback with clear error banner if `submit-inquiry` fails, so inquiries can still reach `+91 87932 42979`. |
-| **Sync-to-async refactor breaks existing Vitest tests** | Medium | Medium | Preserve synchronous `storageService` behind `LocalStorageAdapter` for existing unit tests while adding async adapter tests separately. |
+- **Configuration Created:** [supabase/config.toml](file:///c:/webdevelopement/theartist/supabase/config.toml) (`project_id = "sids-artverse-local"`, PG 16, customer signup enabled, TOTP MFA enabled, `15MiB` storage limit).
+- **Host Tooling Blocker:** `docker` (Docker Desktop) and `supabase` CLI are not currently installed on this Windows host; PostgreSQL `16.11` (`initdb`, `pg_ctl`, `psql`) IS installed and verified all 12 migrations (`0001`–`0012`) cleanly.
+- **To Boot Full Local Supabase Runtime Once Tooling Is Installed:**
+  ```powershell
+  supabase start
+  supabase db reset   # Applies 0001..0012 cleanly inside Docker Postgres + GoTrue + Storage
+  ```
+- **Next Steps Before Phase 4.2 Code Changes:**
+  1. Run `supabase db reset` + smoke-test live GoTrue Auth signup/JWT + HTTP Storage signed upload/private URL blocks once Docker Desktop & Supabase CLI are available (or on an isolated staging Supabase project).
+  2. Begin Phase 4.2 repository abstraction (`VITE_DATA_PROVIDER=local|supabase`) while keeping `checkout_enabled = false` until artist policy sign-off.

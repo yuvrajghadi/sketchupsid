@@ -1,131 +1,162 @@
-# SKETCHUPSID — Phase 4.0 Architecture Audit & Backend Technology Evaluation
+# Sid's Artverse — Phase 4 Architecture Audit & System Blueprint
 
+**Project:** Sid's Artverse  
+**Artist:** Siddhesh Gaonkar (Virar, Maharashtra, India)  
+**Tagline:** Where imagination becomes art.  
 **Workspace:** `C:\webdevelopement\theartist\`  
-**Phase:** 4.0 (Read-Only Architecture Planning — Zero Source Code Changes)  
-**Target Artist & Studio:** Siddhesh Gaonkar (`SKETCH_UP_SID`), Virar, Maharashtra, India  
+**Document Status:** Reconciled Documentation Baseline (Documentation-Only — Zero Application Code Changes)  
 
 ---
 
-## 1. Existing Architecture & Persistence Audit
+## 1. Executive Summary & Architectural Scope Transition
 
-### 1.1 Technology Stack & Deployment Baseline
-| Layer | Current Implementation | Config File |
+Sid's Artverse is transitioning from a client-side `localStorage` portfolio + WhatsApp inquiry prototype into a full single-artist gallery and commerce platform supporting three verified customer journeys:
+1. **Direct Inquiry**: Gallery / custom framing inquiry persisted centrally in PostgreSQL with optional WhatsApp continuation and artist-initiated conversion to a formal order.
+2. **Direct Online Purchase**: Available original artworks or limited/active print editions (with optional custom framing) purchased via guest checkout or registered customer account using Razorpay online payment or Cash on Delivery (COD), backed by transactional inventory locks.
+3. **Customer Account Portal**: Optional customer registration/login for order history, tracking, and saved delivery addresses without forcing guest buyers to register.
+
+**Critical Identity Rule:**
+- **Artist Name (`artist_name`):** `Siddhesh Gaonkar`
+- **Studio / Brand Name (`studio_name` / public wordmark):** `Sid's Artverse`
+- **Tagline (`tagline`):** `Where imagination becomes art.`
+
+---
+
+## 2. Existing Codebase & Persistence Audit
+
+### 2.1 Current Runtime Baseline
+| Layer | Current Implementation | Inspected Source |
 |---|---|---|
-| Frontend | React `19.2.4`, Vite `8.4.0`, TypeScript `~7.0.2`, Tailwind CSS `4.2.2` | [package.json](file:///c:/webdevelopement/theartist/package.json), [vite.config.ts](file:///c:/webdevelopement/theartist/vite.config.ts) |
-| Routing | Client-side `BrowserRouter` (`react-router-dom` `7.14.0`) + SPA rewrite | [App.tsx](file:///c:/webdevelopement/theartist/src/App.tsx), [vercel.json](file:///c:/webdevelopement/theartist/vercel.json) |
-| Previews | 2D HTML5 Canvas, Three.js (`0.183.2`) + R3F WebGL lazy chunk, CSS Room Scale | [ArtworkFramePreview.tsx](file:///c:/webdevelopement/theartist/src/components/framing/ArtworkFramePreview.tsx), [Frame3DViewer.tsx](file:///c:/webdevelopement/theartist/src/three/Frame3DViewer.tsx), [GalleryRoom.tsx](file:///c:/webdevelopement/theartist/src/three/GalleryRoom.tsx) |
-| Persistence | Browser `localStorage` (`art_gallery_*_v1`) + `sessionStorage` draft + in-memory quota fallback | [storageService.ts](file:///c:/webdevelopement/theartist/src/services/storageService.ts), [InquiryModal.tsx](file:///c:/webdevelopement/theartist/src/components/quotation/InquiryModal.tsx) |
-| Testing | Vitest `4.1.2` + `jsdom` (34/34 tests passing across 3 suites) | [vitest.config.ts](file:///c:/webdevelopement/theartist/vitest.config.ts) |
-| Env Vars | None configured (`import.meta.env` unused; `.env*` absent) | — |
+| UI Stack | React `19.2.4`, Vite `8.4.0`, TypeScript `~7.0.2`, Tailwind CSS `4.2.2`, `lucide-react` | [package.json](file:///c:/webdevelopement/theartist/package.json), [vite.config.ts](file:///c:/webdevelopement/theartist/vite.config.ts) |
+| Routing | Client-side `BrowserRouter` (`react-router-dom` `7.14.0`) + SPA rewrite (`/* -> /index.html`) | [App.tsx](file:///c:/webdevelopement/theartist/src/App.tsx), [vercel.json](file:///c:/webdevelopement/theartist/vercel.json) |
+| Framing Previews | 2D HTML5 Canvas renderer, lazy Three.js/R3F 3D mesh + orbit viewer, CSS room-scale preview | [ArtworkFramePreview.tsx](file:///c:/webdevelopement/theartist/src/components/framing/ArtworkFramePreview.tsx), [Frame3DViewer.tsx](file:///c:/webdevelopement/theartist/src/three/Frame3DViewer.tsx), [GalleryRoom.tsx](file:///c:/webdevelopement/theartist/src/three/GalleryRoom.tsx) |
+| Pricing Engine | Pure integer-INR calculator (`Math.ceil` perimeter feet, `Math.round` line items) + `Intl.NumberFormat('en-IN')` | [pricing.ts](file:///c:/webdevelopement/theartist/src/utils/pricing.ts), [formatCurrency.ts](file:///c:/webdevelopement/theartist/src/utils/formatCurrency.ts) |
+| Persistence | Synchronous `storageRepository` (`localStorage` keys + in-memory quota fallback) + `sessionStorage` modal contact draft | [storageService.ts](file:///c:/webdevelopement/theartist/src/services/storageService.ts), [InquiryModal.tsx](file:///c:/webdevelopement/theartist/src/components/quotation/InquiryModal.tsx) |
+| Test Baseline | Vitest `4.1.2` (`jsdom`, 34/34 tests passing across 3 test files) | [vitest.config.ts](file:///c:/webdevelopement/theartist/vitest.config.ts) |
+| Env Config | Zero environment variables or backend SDKs installed (`import.meta.env` unused) | — |
 
-### 1.2 Service & Storage Dependency Graph
-
-All data access currently flows synchronously through domain service facades backed by `storageRepository` inside [storageService.ts](file:///c:/webdevelopement/theartist/src/services/storageService.ts):
+### 2.2 Current Service & `localStorage` Dependency Map
 
 ```mermaid
 flowchart TD
-    UI_Public["Public Pages<br/>HomePage, AboutPage, ArtworkDetailPage,<br/>JournalPage, JournalDetailPage, CommissionPage, ContactPage"]
-    UI_Admin["Unauthenticated Admin Views<br/>AdminPage: ArtworkManager, FrameManager,<br/>JournalManager, LeadsManager, SettingsManager"]
+    PublicPages["Public Routes<br/>/, /about, /artwork/:slug, /journal, /journal/:slug, /commission, /contact"]
+    AdminPages["Unauthenticated /admin<br/>ArtworkManager, FrameManager, JournalManager, LeadsManager, SettingsManager"]
 
-    Hook["useArtistSettings()<br/>window custom event + 'storage' listener"]
+    SettingsHook["useArtistSettings()<br/>custom event + window 'storage' listener"]
 
-    SvcArt["artworkService"]
-    SvcFrm["frameService"]
-    SvcJrn["journalService"]
-    SvcLead["leadService<br/>+ buildWhatsAppUrl()"]
-    SvcSet["settingsService"]
+    Facades["Domain Facades<br/>artworkService, frameService, journalService, leadService, settingsService"]
+    Repo["storageRepository (storageService.ts)<br/>localStorage + memoryFallback on QuotaExceededError"]
+    Seeds["seedData.ts (13 artworks, 7 frame profiles, DEFAULT_ARTIST_SETTINGS)"]
 
-    Repo["storageRepository<br/>(Synchronous localStorage + memoryFallback)"]
-    Seeds["seedData.ts<br/>13 SEED_ARTWORKS, 7 SEED_FRAMES, DEFAULT_ARTIST_SETTINGS"]
-
-    UI_Public --> SvcArt & SvcFrm & SvcJrn & SvcLead & Hook
-    UI_Admin --> SvcArt & SvcFrm & SvcJrn & SvcLead & Hook
-    Hook --> SvcSet
-    SvcArt & SvcFrm & SvcJrn & SvcLead & SvcSet --> Repo
-    Repo --> Seeds
+    PublicPages --> Facades & SettingsHook
+    AdminPages --> Facades & SettingsHook
+    SettingsHook --> Facades
+    Facades --> Repo --> Seeds
 ```
 
-### 1.3 Complete Audit of `localStorage` Keys & Dependent Modules
-
-| Key | Purpose | Consumers (Read / Write) | Known Production Limitations |
+| Browser Storage Key | Location | Purpose | Production Blocker / Risk |
 |---|---|---|---|
-| `art_gallery_catalog_v1` | Catalogued artworks & `printSizes` | `HomePage`, `ArtworkDetailPage`, `CommissionPage`, `ArtworkManager` | Isolated per browser; custom uploaded Data URLs consume ~5 MB quota quickly |
-| `art_gallery_frames_v1` | 7+ frame molding profiles (`SKU`, dimensions, `INR/ft`) | `ArtworkDetailPage`, `FrameManager` | Unsynchronized edits; Admin pricing tampering risk |
-| `art_gallery_leads_v1` | Customer inquiries & commission briefs (PII + quotes) | `InquiryModal`, `CommissionPage`, `LeadsManager` | **Critical:** Exposed unauthenticated at `/admin`; visitor inquiries stay in visitor's browser only |
-| `art_gallery_settings_v1` | Artist bio, studio title, WhatsApp number, portrait | `useArtistSettings`, `SettingsManager`, `Header`, `Footer`, all pages | Anyone opening `/admin` can alter artist WhatsApp number |
-| `art_gallery_journal_v1` | Studio journal drafts & published articles | `HomePage`, `JournalPage`, `JournalDetailPage`, `JournalManager` | Drafts/published articles are browser-local |
-| `art_gallery_sketchupsid_v2_public_artworks` | One-time migration marker replacing Phase 1 demo placeholders | `getArtworks()` | Browser-local migration marker |
-| `art_gallery_sketchupsid_v4_artist_profile` | One-time migration marker upgrading placeholder copy | `getArtistSettings()` | Browser-local migration marker |
-| `sketchupsid_inquiry_draft_v1` (`sessionStorage`) | Temporary contact draft while switching artworks | `InquiryModal` | Ephemeral UX convenience; safe to retain client-side |
-
-### 1.4 Image Processing & Static Asset Audit
-- Customer/Admin uploads pass through `processUploadedArtworkImage` in [imageUtils.ts](file:///c:/webdevelopement/theartist/src/utils/imageUtils.ts), which downscales to max `1400px` (`900px` portrait), locks exact aspect ratio, and encodes JPEG under `1,100,000` Base64 chars to fit `localStorage`.
-- `getStorageHealth()` tracks estimated UTF-16 byte size and sets `lastStorageQuotaExceeded = true` on `QuotaExceededError`, falling back to `memoryFallback` (ephemeral; lost on refresh). `SettingsManager`, `InquiryModal`, and `CommissionPage` do not currently display this warning.
-- Static catalog assets reside in `public/artworks/` (`14` files including raw `20261206_111834.jpg` at `5.24 MB`, vs `130–342 KB` for other plates).
-
-### 1.5 Data Models Preserved Across Migration
-- `Artwork`, `PrintSizeOption`, `ArtworkStatus` (`'available' | 'sold' | 'print_edition'`), `ArtworkMedium` ([artwork.ts](file:///c:/webdevelopement/theartist/src/types/artwork.ts))
-- `FrameMolding`, `FrameStyle`, `GrainPattern`, `MatboardWidthInches`, `MatboardColorId`, `GlazingOptionId`, `PriceBreakdown` ([framing.ts](file:///c:/webdevelopement/theartist/src/types/framing.ts))
-- `JournalEntry`, `JournalStatus` (`'draft' | 'published'`) ([journal.ts](file:///c:/webdevelopement/theartist/src/types/journal.ts))
-- `CustomerLead`, `InquiryType`, `LeadStatus` ([lead.ts](file:///c:/webdevelopement/theartist/src/types/lead.ts))
-- `ArtistSettings` ([settings.ts](file:///c:/webdevelopement/theartist/src/types/settings.ts))
+| `art_gallery_catalog_v1` | `localStorage` | 13 seeded + custom artworks | Single-device only; image Data URLs exhaust ~5 MB quota |
+| `art_gallery_frames_v1` | `localStorage` | 7 seeded + custom frame mouldings | Unauthenticated admin edits; client-side rates untrusted for checkout |
+| `art_gallery_leads_v1` | `localStorage` | Customer names, phones, emails, quotes | **Critical:** Publicly readable at unauthenticated `/admin`; inquiries do not reach central system |
+| `art_gallery_settings_v1` | `localStorage` | Artist profile, brand, WhatsApp destination | Unauthenticated write exposure (WhatsApp redirection risk) |
+| `art_gallery_journal_v1` | `localStorage` | Draft & published studio notes | Not shared across devices |
+| `art_gallery_sketchupsid_v2_public_artworks`, `art_gallery_sketchupsid_v4_artist_profile`, `art_gallery_sids_artverse_v5_catalog`, `art_gallery_sids_artverse_v5_settings` | `localStorage` | Idempotent client migration flags | Retained for local dev fallback compatibility |
+| `sketchupsid_inquiry_draft_v1` | `sessionStorage` | Keeps `customerName`, `phone`, `email` across modal open/close (never `notes` or leads) | Benign ephemeral UX helper; safe to preserve |
 
 ---
 
-## 2. Backend Technology Evaluation
+## 3. Codebase Incompatibilities & Boundary Contracts Discovered
 
-Three viable architectures were evaluated specifically for a **single-artist portfolio + custom framing studio** on an existing React + Vite + Vercel deployment (`vercel.json` already present), zero assumed credentials, and relational inquiry/quotation requirements.
+Inspecting actual TypeScript models (`src/types/*`), `src/data/seedData.ts`, `src/utils/pricing.ts`, `src/pages/JournalPage.tsx`, and `src/pages/JournalDetailPage.tsx` revealed seven exact incompatibilities that Phase 4.1–4.2 must handle explicitly:
 
-| Criterion | Option A: **Supabase (PostgreSQL + Auth + Storage) + Thin Serverless / Edge Write Endpoint** | Option B: **Firebase (Auth + Firestore + Cloud Storage + Cloud Functions)** | Option C: **Custom Node API (Express/Hono) + Managed PostgreSQL + S3/R2** |
-|---|---|---|---|
-| **Database Relationships** | Native PostgreSQL relational integrity: FKs between `artworks` ↔ `artwork_print_sizes`, `inquiries` ↔ `artworks`/`frames`, normalized `inquiry_framing_configs`, SQL constraints & JSONB `audit_logs` | Document-based (Firestore): no native FK joins; denormalization required across inquiries, print editions, and frames; manual cascade handling | Full PostgreSQL relational integrity (identical SQL schema power) |
-| **Security & Authorization** | Supabase Auth (`email + password`, `MFA`, no public signup) + PostgreSQL Row-Level Security (RLS) + server-side Edge/Vercel route for rate-limited inquiry submission & price verification | Firebase Auth + Firestore Security Rules + Cloud Functions; security rules require duplicate validation logic across client rules and functions | Full custom middleware, JWT/HttpOnly cookie session, CSRF, password reset email wiring, and brute-force lockout built from scratch |
-| **Image Storage & Delivery** | Supabase Storage (S3-backed private/public buckets with CDN caching; Image Transformations on Pro or pre-generated derivatives) + direct signed Admin uploads | Firebase Cloud Storage (requires Blaze billing plan linked for modern buckets) + CDN; no built-in responsive transformation pipeline | Separate S3 / Cloudflare R2 bucket provisioning + pre-signed URL generator + separate CDN config |
-| **Hosting Compatibility** | Seamless static SPA hosting (Vercel / Cloudflare Pages) + direct `@supabase/supabase-js` read queries + serverless/Edge endpoint for public inquiry POST | Seamless with Vercel/Firebase Hosting, though Cloud Functions live cleanly only on Google Cloud | Requires managing two deployment targets: static frontend + always-on API container (Railway/Render) + Postgres instance |
-| **Development Complexity** | **Low–Medium:** Schema via SQL migrations, generated TypeScript types, zero boilerplate auth/reset/CRUD plumbing | **Medium:** Rule syntax quirks, NoSQL data reshaping, Cold starts + Blaze setup | **High:** Auth routes, password reset mailer, session store, ORM migrations, storage presigning, server ops |
-| **Monthly Cost (Verifiable)** | **Dev/Staging:** Free Tier (`$0/mo`, 500 MB DB, 1 GB Storage — *pauses after 7 days inactivity, no backups*).<br/>**Production Baseline:** Supabase Pro `$25/mo` (always-on, 8 GB DB, 100 GB storage, 250 GB egress, daily backups) + Vercel Pro `$20/mo` (commercial use) *or* Cloudflare Pages Free/Pro (`$0–$5/mo`) | Spark (`$0/mo`, hard caps & Cloud Functions disabled) → **Blaze (pay-as-you-go)**: Auth free ≤50k MAU, Firestore ~`50k reads/day` free, Storage `$0.02–$0.10/GB` + `$0.12/GB` egress + Cloud Functions usage; unpredictable spike risk without budget caps | Railway Pro `$20/mo` (includes `$20` credit) or Render (`$25/mo` workspace + `$7/mo` web + `$6+/mo` Postgres = `$38+/mo`) + Cloudflare R2 / S3 + transactional email service |
-| **Backup & Recovery** | Supabase Pro: automated daily PostgreSQL backups (7-day retention) + `pg_dump` export | Scheduled Firestore exports to GCS bucket (extra setup + Blaze cost) | Managed Postgres automated snapshots (plan-dependent) |
-| **Long-Term Maintenance** | **Low:** Standard SQL + managed Postgres (portable out of Supabase anytime via `pg_dump`) | **Medium–High:** Vendor-coupled Firestore SDK & Security Rules | **High:** Ongoing Node dependencies, OS/runtime security patches, uptime monitoring |
+1. **Identity Field Inversion in Current `ArtistSettings` & `SEED_ARTWORKS`:**
+   - Currently [ArtistSettings](file:///c:/webdevelopement/theartist/src/types/settings.ts) stores `artistName: "Sid's Artverse"` (the studio brand) and `displayArtistName: "Siddhesh Gaonkar"` (the person), and [SEED_ARTWORKS](file:///c:/webdevelopement/theartist/src/data/seedData.ts) + `ArtworkManager.tsx` store `artwork.artistName = "Sid's Artverse"`.
+   - The target PostgreSQL schema enforces: `studio_settings.studio_name = "Sid's Artverse"`, `studio_settings.artist_name = "Siddhesh Gaonkar"`, and `artworks.artist_name = "Siddhesh Gaonkar"`. The adapter & migration scripts must normalize this mapping explicitly rather than copying `settings.artistName` directly into `studio_settings.artist_name`.
+2. **Whole-INR vs. Integer Paise Conversion Boundary (`1 INR = 100 paise`):**
+   - Current seed data (`basePriceINR`, `pricePerRunningFootINR`, `printSizes[].priceINR`), UI display ([formatCurrency.ts](file:///c:/webdevelopement/theartist/src/utils/formatCurrency.ts)), and [pricing.ts](file:///c:/webdevelopement/theartist/src/utils/pricing.ts) (`MATBOARD_RATE_PER_SQFT_INR = 120`, `GLAZING_OPTIONS` rates `0`, `150`, `320`) use whole integer INR.
+   - All PostgreSQL financial columns store `BIGINT` paise (`₹100.00 = 10000`, `₹1,250.50 = 125050`). No floating-point currency math may appear in DB or Edge Functions.
+   - Conversion rule:
+     - **Frontend/Seed INR -> Backend Paise:** `paise = Math.round(inr) * 100` (exact integer multiplication for `basePriceINR`, `pricePerRunningFootINR`, mat rate, glazing rates).
+     - **Server-Side Pricing Calculation:** Execute framing formulas cleanly in integer math preserving existing `Math.ceil(perimeterFeet)` and `Math.round()` rupee rounding semantics (`frameCostPaise = Math.round(billedPerimeterFeet * frameRateINR) * 100` or integer paise equivalent preserving identical INR rounding so quotes never drift by 1 rupee), OR compute `calculateFramingQuotation()` identically in INR and scale verified outputs (`* 100`) before adding server tax/shipping/COD paise. Documented cleanly in `PHASE_4_DATABASE_SCHEMA.md`.
+     - **Backend Paise -> Frontend Display:** Whole rupees `Math.round(paise / 100)` when displaying whole INR (`formatINR`), and paise-exact `(paise / 100)` formatting (`₹1,250.50`) for checkout/order breakdowns containing GST/paise fractions.
+3. **`ArtworkStatus` (`'available' | 'sold' | 'print_edition'`) vs. Commerce Availability + Inventory Split:**
+   - Current TypeScript uses `status: 'print_edition'` as a combined product-type + availability flag (`art-sketchupsid-rajmudra`).
+   - Target PostgreSQL separates `artworks.availability_status` (`available | reserved | sold | commission_only | unavailable`) from `artwork_print_sizes` and `inventory.tracking_mode` (`unique_original | limited_edition | unlimited_commission`). Migration maps `'print_edition'` artworks cleanly to `availability_status = 'available'` + print edition inventory, while adapter reads reconstruct `'print_edition'` for legacy UI compatibility where needed.
+4. **Print Size String IDs (`print-sm`, `print-md`, `print-lg`) vs. UUID Primary Keys:**
+   - `ArtworkDetailPage.tsx` reads/writes `?print=print-lg` against `PrintSizeOption.id`. Target `artwork_print_sizes` uses UUID primary keys, so retaining a unique `(artwork_id, code)` column storing `'print-sm'`, `'print-md'`, `'print-lg'` preserves existing shareable URLs.
+5. **`frame_profiles` Missing 2D/3D Rendering Columns in Initial Spec List:**
+   - Section 3.2's high-level `frame_profiles` summary listed `material` and `finish`, whereas [FrameMolding](file:///c:/webdevelopement/theartist/src/types/framing.ts) + `ArtworkFramePreview.tsx` + `Frame3DViewer.tsx` + `GalleryRoom.tsx` strictly require `sku`, `style`, `border_width_inches`, `depth_inches`, `primary_color_hex`, `secondary_color_hex`, `grain_pattern`, `is_floater`, and `compatible_with_canvas`. Retaining all of these in `frame_profiles` prevents breaking 2D/3D visualizers.
+6. **Journal Card & SEO Fields (`JournalPage.tsx`, `JournalDetailPage.tsx`):**
+   - Both pages render `excerpt` (also used for `<meta name="description">`) and optional `tags: string[]` badges, in addition to `title`, `slug`, `content`, `status`, `cover_image_path`, and `published_at`. Both columns must be retained on `journal_entries`.
+7. **Unoptimized Raw Asset & Hardcoded Framing Rates:**
+   - [20261206_111834.jpg](file:///c:/webdevelopement/theartist/public/artworks/20261206_111834.jpg) (`5.24 MB`, `5694×5738 px`) must be kept untouched as original and delivered via responsive derivatives (`display` + `thumb`).
+   - `MATBOARD_RATE_PER_SQFT_INR` (`120`) and glazing rates (`0`, `150`, `320`) are currently constants in `pricing.ts` and will move into `studio_settings` (`mat_price_per_sqft_paise`, `glazing_rates JSONB`) once backend integration begins.
 
 ---
 
-## 3. Recommended Architecture & Target Topology
+## 4. Target Backend Technology Stack & Recommendation
 
-### Recommendation: **Supabase (PostgreSQL + Supabase Auth + Supabase Storage) + Stateless Server-Side Inquiry Endpoint**
+### Evaluated Options
+1. **Option A — Supabase (PostgreSQL + Supabase Auth + Supabase Storage + Edge Functions + RLS)** + Static Frontend Hosting (Vercel / Cloudflare Pages).
+2. **Option B — Firebase (Auth + Firestore + Cloud Storage + Cloud Functions)** — Document store lacks native relational FKs, SQL `SERIALIZABLE`/row locking (`SELECT ... FOR UPDATE`), atomic transactional inventory reservations alongside relational order items/snapshots, and clean SQL audit reporting.
+3. **Option C — Custom Node/PostgreSQL API (Railway/Render) + S3/R2** — Requires maintaining custom auth, password reset flows, token rotation, signed S3 URL brokers, CORS/session middleware, and dual-deploy operations.
 
-**Why this best fits SKETCHUPSID:**
-1. **Single-Artist Auth Without Custom Auth Plumbing**: Disables public signup in Supabase Auth; provisions only Siddhesh Gaonkar's admin account cleanly with optional TOTP 2FA and built-in password recovery.
-2. **Strict Relational & Financial Integrity**: Native Postgres foreign keys, `CHECK` constraints, and RLS ensure public visitors can **read** published artworks/frames/journal/settings, **never** read collector inquiries (`customer_inquiries` / PII) or draft journal entries, and **never** supply manipulated quotation totals.
-3. **Server-Side Pricing Verification**: Public inquiry submissions route through a thin server-side endpoint (`Supabase Edge Function` `submit-inquiry` or Vercel serverless function `POST /api/inquiries`) that validates input, rate-limits spam, **recomputes `calculateFramingQuotation` server-side**, stores the lead atomically, and returns `{ leadId, whatsappUrl }` so the WhatsApp handoff continues identically.
-4. **Zero-Regret Lock-In**: Pure PostgreSQL + standard SQL + S3-compatible image keys + repository adapter pattern allows moving cleanly to self-hosted Postgres later if needed.
+### Final Recommendation: **Supabase Stack + Edge Functions + Provider-Neutral Payment & Shipping Adapters**
 
-### Target Production System Architecture
+- **Database:** Supabase PostgreSQL with UUID PKs, `BIGINT` integer paise, strict FKs, `CHECK` constraints, transactional SQL RPCs / `FOR UPDATE` locking for inventory, and RLS.
+- **Auth:** Supabase Auth supporting optional customer email/password sign-up (`customers` role only) + strictly out-of-band `admin_users` provisioning with optional TOTP MFA (`auth.mfa`).
+- **Server-Side Business Logic:** Supabase Edge Functions (Deno/TypeScript) holding `SUPABASE_SERVICE_ROLE_KEY`, Razorpay secret/webhook secret, and shipping adapter keys — enforcing server-side price recalculation, guest order token hashing, webhook idempotency, and inventory reservations.
+- **External Integrations:**
+  - **Payment Gateway:** Razorpay (pending merchant onboarding/KYC & webhook setup), interfaced behind a clean payment service boundary.
+  - **Shipping:** Manual courier workflow at launch; future courier aggregator integrated behind a provider-neutral shipping adapter interface without altering order/shipment tables.
+  - **WhatsApp:** Communication and inquiry follow-up link (`wa.me/<digits>?text=...`) — strictly decoupled from authoritative order records.
+
+### Target Commerce System Architecture
 
 ```mermaid
-flowchart LR
-    Visitor["Collector / Visitor<br/>(Desktop, Tablet, Mobile)"]
-    Admin["Artist Admin<br/>(Siddhesh Gaonkar)"]
+flowchart TB
+    Guest["Guest Visitor / Buyer"]
+    Customer["Registered Customer<br/>(Orders & Addresses)"]
+    Admin["Artist Administrator<br/>(Siddhesh Gaonkar)"]
 
-    SPA["React + Vite SPA<br/>(Public Gallery, 2D/3D/Room Studio, Journal)"]
-    AdminUI["Authenticated Admin SPA<br/>(/admin protected by Supabase Auth session)"]
+    SPA["Sid's Artverse React SPA<br/>(Gallery, Framing Studio, Cart, Checkout, Order Tracking, Admin)"]
 
-    ReadAPI["Supabase PostgREST (Anon Key + RLS)<br/>Reads public artworks, frames, published journal, public studio settings"]
-    EdgeFn["Serverless Inquiry Endpoint<br/>(Edge Function / API Route)<br/>Rate limit + Validation + Server Price Recalc"]
-    AdminAPI["Authenticated Admin Endpoints / RLS<br/>(JWT required + role='artist_admin')"]
+    PublicRead["Supabase PostgREST (Anon / Customer JWT + RLS)<br/>Catalog, Frames, Published Journal, Public Settings,<br/>Own Customer Profile / Addresses / Orders"]
 
-    DB[("Supabase PostgreSQL<br/>(RLS + Foreign Keys + Audit Triggers)")]
-    Storage[("Supabase Storage + CDN<br/>Private/Original Archive + Public Web Derivatives")]
-    WA["WhatsApp Web / App<br/>(wa.me/918793242979?text=...)"]
+    EdgePublic["Public & Customer Edge Functions<br/>submit-inquiry, create-checkout, get-guest-order,<br/>create-payment, verify-payment-status, link-guest-order"]
+    EdgeWebhook["payment-webhook Edge Function<br/>(Razorpay HMAC Signature Verification)"]
+    EdgeAdmin["Admin Edge Functions (Artist JWT + is_artist_admin())<br/>admin-update-order, admin-confirm-cod, admin-create-shipment,<br/>admin-adjust-inventory, admin-convert-inquiry, request-refund"]
 
-    Visitor --> SPA
-    SPA -->|Public catalog/journal read| ReadAPI --> DB
-    SPA -->|Artwork images| Storage
-    SPA -->|POST inquiry submission| EdgeFn
-    EdgeFn -->|Service-role insert + audit log| DB
-    EdgeFn -->|Verified leadId + quote| SPA --> WA
+    PG[("Supabase PostgreSQL<br/>(Transactional Inventory, Orders, Paise Snapshots, RLS, Audit Logs)")]
+    Buckets[("Supabase Storage + CDN<br/>artwork-originals (private) | artwork-display, artwork-thumbnails, journal-media (public)")]
 
-    Admin --> AdminUI
-    AdminUI -->|Sign in / MFA / Refresh| AdminAPI
-    AdminUI -->|Signed upload original + web derivatives| Storage
-    AdminUI -->|Authenticated CRUD + CSV export| AdminAPI --> DB
+    Razorpay["Razorpay API & Webhooks"]
+    Courier["Manual Courier / Future Adapter"]
+    WA["WhatsApp Chat Follow-up"]
+
+    Guest & Customer --> SPA
+    SPA -->|Public & Customer RLS reads| PublicRead --> PG
+    SPA -->|Media CDN| Buckets
+    SPA -->|Checkout, Payment Init, Inquiry, Guest Token Lookup| EdgePublic
+    EdgePublic -->|Service-Role Atomic Tx| PG
+    EdgePublic --> Razorpay
+    Razorpay -->|Async Signed Event| EdgeWebhook --> PG
+
+    Admin --> SPA
+    SPA -->|Admin Auth + TOTP MFA| EdgeAdmin --> PG
+    EdgeAdmin --> Razorpay & Courier
+    SPA -->|Inquiry Follow-up| WA
 ```
+
+---
+
+## 5. Monthly Infrastructure Cost Baseline (Verifiable Figures)
+
+| Stage | Platform Stack | Estimated Cost | Operational Caveats |
+|---|---|---|---|
+| **Development / Internal Testing** | Supabase Free + Vercel Hobby | `$0 / month` | **Not for live commerce:** Supabase Free pauses after 7 days of inactivity with no daily backups; Vercel Hobby forbids commercial storefronts. |
+| **Production Option A** | Supabase Pro (`$25/mo`) + Vercel Pro (`$20/mo`) | `~$45 / month` + gateway fees | Always-on Postgres (8 GB), 100 GB storage, 250 GB egress, daily 7-day DB backups, commercial Vercel hosting. Razorpay transaction fees & shipping charges extra. |
+| **Production Option B** | Supabase Pro (`$25/mo`) + Cloudflare Pages Paid (`$5/mo`) | `~$30 / month` + gateway fees | Zero static egress overages on Cloudflare Pages; requires updating `vercel.json` SPA rewrites to Cloudflare `_redirects`. |
+
+*(Domain registration ~$10–$15/yr, transactional order/reset email providers if scaling past built-in Auth SMTP quotas, and Razorpay merchant transaction fees depend on final artist vendor selection.)*
