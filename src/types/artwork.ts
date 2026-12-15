@@ -29,6 +29,7 @@ export interface Artwork {
   status: ArtworkStatus;
   isStretchedCanvas: boolean;
   imageUrl: string;
+  thumbnailUrl?: string;
   description: string;
   provenance: string;
   printSizes?: PrintSizeOption[];

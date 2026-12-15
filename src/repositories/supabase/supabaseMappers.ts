@@ -274,10 +274,14 @@ export function mapPrintSizeRowToDomain(row: DbPrintSizeRow): PrintSizeOption {
 export function mapArtworkRowToDomain(
   row: DbArtworkRow,
   images: DbPublicArtworkImageRow[] = [],
-  printRows: DbPrintSizeRow[] = []
+  printRows: DbPrintSizeRow[] = [],
+  resolvePublicUrl?: (path: string | null | undefined) => string
 ): Artwork {
   const sortedImages = [...images].sort((a, b) => a.sort_order - b.sort_order);
   const primaryImage = sortedImages[0];
+  const resolveUrl = resolvePublicUrl ?? ((path: string | null | undefined) => path ?? '');
+  const resolvedDisplay = resolveUrl(primaryImage?.display_path);
+  const resolvedThumb = resolveUrl(primaryImage?.thumbnail_path);
   const printSizes = [...printRows]
     .filter((p) => p.is_active)
     .sort((a, b) => a.sort_order - b.sort_order)
@@ -296,7 +300,8 @@ export function mapArtworkRowToDomain(
     basePriceINR: row.base_price_paise !== null ? paiseToWholeInr(row.base_price_paise) : 0,
     status: mapAvailabilityToDomain(row.availability_status, printSizes, row.base_price_paise),
     isStretchedCanvas: row.is_stretched_canvas,
-    imageUrl: primaryImage?.display_path ?? primaryImage?.thumbnail_path ?? '',
+    imageUrl: resolvedDisplay || resolvedThumb || '',
+    ...(resolvedThumb ? { thumbnailUrl: resolvedThumb } : {}),
     description: row.description ?? '',
     provenance: row.provenance,
     printSizes: printSizes.length > 0 ? printSizes : undefined,

@@ -30,6 +30,7 @@ import {
   SupabaseJournalRepository,
   SupabaseSettingsRepository,
 } from './supabase/supabaseCoreRepositories';
+import { SupabaseStorageRepository } from './supabase/supabaseStorageRepository';
 
 export function createLocalRepositoryProvider(): RepositoryProvider {
   return {
@@ -62,9 +63,11 @@ export function createSupabaseRepositoryProvider(
   const resolvedClient = client ?? getSupabaseClient(envOverride);
   const configStatus = client ? { configured: true, invalidReason: null } : getSupabaseConfigStatus(envOverride);
 
+  const storageRepo = new SupabaseStorageRepository(resolvedClient);
+
   return {
     kind: 'supabase',
-    artworks: new SupabaseArtworkRepository(resolvedClient),
+    artworks: new SupabaseArtworkRepository(resolvedClient, storageRepo),
     frames: new SupabaseFrameRepository(resolvedClient),
     settings: new SupabaseSettingsRepository(resolvedClient),
     journal: new SupabaseJournalRepository(resolvedClient),
@@ -72,6 +75,7 @@ export function createSupabaseRepositoryProvider(
     inventory: new SupabaseInventoryRepository(resolvedClient),
     orders: new SupabaseOrderRepository(resolvedClient),
     customers: new SupabaseCustomerRepository(resolvedClient),
+    storage: storageRepo,
     async getHealth(): Promise<BackendProviderHealth> {
       return {
         provider: 'supabase',

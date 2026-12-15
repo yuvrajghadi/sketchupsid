@@ -74,7 +74,7 @@ export function ArtworkCard({
 
         <div className="flex items-center justify-center">
           <ArtworkImage
-            artwork={artwork}
+            artwork={{ ...artwork, imageUrl: artwork.thumbnailUrl || artwork.imageUrl }}
             priority={priority}
             className="w-full max-w-full shadow-[0_22px_48px_rgba(23,23,23,0.16)] transition-transform duration-700 ease-out group-hover:scale-[1.028]"
           />

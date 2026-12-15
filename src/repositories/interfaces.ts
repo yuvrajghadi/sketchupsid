@@ -104,6 +104,39 @@ export interface CustomerRepository
   deleteAddress(addressId: string): Promise<boolean>;
 }
 
+export interface OriginalSignedUrlResult {
+  signedUrl: string;
+  expiresInSeconds: number;
+}
+
+export interface ArtworkStorageMediaResult {
+  imageId: string;
+  artworkId: string;
+  displayUrl: string;
+  thumbnailUrl: string;
+}
+
+export interface ArtworkStorageAdapter {
+  resolvePublicUrl(pathOrUrl: string | null | undefined): string;
+  getOriginalSignedUrl(imageId: string, expiresInSeconds?: number): Promise<OriginalSignedUrlResult>;
+  uploadArtworkMedia(params: {
+    artworkId: string;
+    originalFile: File | Blob;
+    displayWebp: Blob;
+    thumbnailWebp: Blob;
+    altText?: string;
+    sortOrder?: number;
+  }): Promise<ArtworkStorageMediaResult>;
+  replaceArtworkMedia(params: {
+    imageId: string;
+    originalFile: File | Blob;
+    displayWebp: Blob;
+    thumbnailWebp: Blob;
+    altText?: string;
+  }): Promise<ArtworkStorageMediaResult>;
+  deleteArtworkMedia(imageId: string): Promise<boolean>;
+}
+
 export type ProviderKind = 'local' | 'supabase' | 'remote';
 
 export interface BackendProviderHealth {
@@ -124,5 +157,6 @@ export interface RepositoryProvider {
   inventory: InventoryRepository;
   orders: OrderRepository;
   customers: CustomerRepository;
+  storage?: ArtworkStorageAdapter;
   getHealth(): Promise<BackendProviderHealth>;
 }

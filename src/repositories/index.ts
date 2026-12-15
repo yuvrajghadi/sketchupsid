@@ -26,6 +26,10 @@ export {
   SupabaseSettingsRepository,
 } from './supabase/supabaseCoreRepositories';
 export {
+  PUBLIC_ARTWORK_STORAGE_BUCKET,
+  SupabaseStorageRepository,
+} from './supabase/supabaseStorageRepository';
+export {
   SupabaseCustomerRepository,
   SupabaseInventoryRepository,
   SupabaseOrderRepository,

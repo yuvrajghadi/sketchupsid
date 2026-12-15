@@ -28,6 +28,7 @@ import type {
   LeadStatus,
 } from '../types';
 import { mapSupabaseError } from './supabaseErrorHelper';
+import { SupabaseStorageRepository } from './supabaseStorageRepository';
 import {
   type DbArtworkRow,
   type DbFrameProfileRow,
@@ -72,9 +73,11 @@ function escapeCsvCell(value: string | number | undefined): string {
 
 export class SupabaseArtworkRepository implements ArtworkRepository {
   private readonly client: SupabaseClient;
+  private readonly storage: SupabaseStorageRepository;
 
-  constructor(client: SupabaseClient) {
+  constructor(client: SupabaseClient, storage?: SupabaseStorageRepository) {
     this.client = client;
+    this.storage = storage ?? new SupabaseStorageRepository(client);
   }
 
   private async hydrateArtworks(rows: DbArtworkRow[]): Promise<Artwork[]> {
@@ -120,7 +123,8 @@ export class SupabaseArtworkRepository implements ArtworkRepository {
       mapArtworkRowToDomain(
         row,
         imagesByArtwork.get(row.id) ?? [],
-        printsByArtwork.get(row.id) ?? []
+        printsByArtwork.get(row.id) ?? [],
+        (path) => this.storage.resolvePublicUrl(path)
       )
     );
   }
