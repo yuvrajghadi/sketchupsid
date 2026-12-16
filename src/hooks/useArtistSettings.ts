@@ -1,32 +1,114 @@
 import { useCallback, useEffect, useState } from 'react';
-import { settingsService } from '../services/settingsService';
+import { getRepositoryProvider } from '../repositories';
 import type { ArtistSettings } from '../types/settings';
 
 export const SETTINGS_UPDATED_EVENT = 'gallery-settings-updated';
 
-export function useArtistSettings() {
-  const [settings, setSettings] = useState<ArtistSettings>(() => settingsService.get());
+const EMPTY_ARTIST_SETTINGS: ArtistSettings = {
+  artistName: "Sid's Artverse",
+  displayArtistName: 'Siddhesh Gaonkar',
+  studioTitle: 'Original Works & Custom Framing Atelier',
+  tagline: 'Where imagination becomes art.',
+  heroHeadline: 'Where imagination becomes art.',
+  artistBiography: '',
+  artistPhilosophy: '',
+  paintingTechniques: '',
+  exhibitionInfo: '',
+  artistPortraitUrl: '',
+  whatsappNumber: '',
+  email: '',
+  instagramUrl: '',
+  location: '',
+};
 
-  const refresh = useCallback(() => {
-    setSettings(settingsService.get());
+export function useArtistSettings() {
+  const [settings, setSettings] = useState<ArtistSettings>(EMPTY_ARTIST_SETTINGS);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const provider = getRepositoryProvider();
+      const loaded = await provider.settings.getSettings();
+      setSettings(loaded);
+      setError(null);
+    } catch (err) {
+      const msg =
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Unable to load studio settings.';
+      setError(msg);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
-    const handleUpdate = () => refresh();
+    let cancelled = false;
+    let isLocal = false;
+
+    try {
+      const provider = getRepositoryProvider();
+      isLocal = provider.kind === 'local';
+      setLoading(true);
+      void provider.settings
+        .getSettings()
+        .then((loaded) => {
+          if (cancelled) return;
+          setSettings(loaded);
+          setError(null);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          const msg =
+            err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+              ? err.message
+              : 'Unable to load studio settings.';
+          setError(msg);
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    } catch (err) {
+      if (!cancelled) {
+        const msg =
+          err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+            ? err.message
+            : 'Unable to initialize studio settings provider.';
+        setError(msg);
+        setLoading(false);
+      }
+    }
+
+    const handleUpdate = () => {
+      if (!cancelled) {
+        void refresh();
+      }
+    };
+
     window.addEventListener(SETTINGS_UPDATED_EVENT, handleUpdate);
-    window.addEventListener('storage', handleUpdate);
+    if (isLocal) {
+      window.addEventListener('storage', handleUpdate);
+    }
+
     return () => {
+      cancelled = true;
       window.removeEventListener(SETTINGS_UPDATED_EVENT, handleUpdate);
-      window.removeEventListener('storage', handleUpdate);
+      if (isLocal) {
+        window.removeEventListener('storage', handleUpdate);
+      }
     };
   }, [refresh]);
 
-  const updateSettings = useCallback((patch: Partial<ArtistSettings>) => {
-    const next = settingsService.update(patch);
+  const updateSettings = useCallback(async (patch: Partial<ArtistSettings>): Promise<ArtistSettings> => {
+    const provider = getRepositoryProvider();
+    const next = await provider.settings.updateSettings(patch);
     setSettings(next);
+    setError(null);
     window.dispatchEvent(new CustomEvent(SETTINGS_UPDATED_EVENT));
     return next;
   }, []);
 
-  return { settings, updateSettings, refresh };
+  return { settings, loading, error, updateSettings, refresh };
 }

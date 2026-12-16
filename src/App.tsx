@@ -8,7 +8,7 @@ import { JournalPage } from './pages/JournalPage';
 import { JournalDetailPage } from './pages/JournalDetailPage';
 import { CommissionPage } from './pages/CommissionPage';
 import { ContactPage } from './pages/ContactPage';
-import { AdminPage } from './pages/AdminPage';
+import { AdminAuthGate } from './components/admin/AdminAuthGate';
 
 export function App() {
   return (
@@ -24,7 +24,7 @@ export function App() {
             <Route path="/journal/:slug" element={<JournalDetailPage />} />
             <Route path="/commission" element={<CommissionPage />} />
             <Route path="/contact" element={<ContactPage />} />
-            <Route path="/admin" element={<AdminPage />} />
+            <Route path="/admin" element={<AdminAuthGate />} />
             <Route path="*" element={<HomePage />} />
           </Routes>
         </main>

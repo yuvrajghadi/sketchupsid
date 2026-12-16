@@ -1,7 +1,10 @@
 // ============================================================================
 // Sid's Artverse — Edge Function: submit-inquiry
-// Public visitor inquiry endpoint backed strictly by service_role RPCs with
-// 32 KiB streaming body limits, trusted-proxy IP hashing, and idempotency binding.
+// Public visitor inquiry endpoint backed strictly by service_role RPCs with:
+//   - Fail-closed CORS origin validation (NEW-05)
+//   - Trusted Cloudflare `cf-connecting-ip` requirement (NEW-01)
+//   - 32 KiB streaming body ceiling (F-06)
+//   - Safe sanitized error responses (NEW-02)
 // ============================================================================
 
 import {
@@ -19,6 +22,9 @@ import {
   buildCorsHeaders,
   createEdgeServiceClient,
   errorToResponse,
+  hasValidCorsConfig,
+  isAllowedCorsOrigin,
+  isDevelopmentEdgeEnvironment,
   jsonResponse,
 } from '../_shared/edgeRuntime.ts';
 
@@ -31,6 +37,7 @@ declare const Deno:
 export interface SubmitInquiryRuntimeDeps {
   createServiceClient?: () => PublicInquiryRpcClient;
   allowedOrigin?: string;
+  isDevelopment?: boolean;
   rateLimitMax?: number;
   rateLimitWindowSeconds?: number;
   idempotencyTtlSeconds?: number;
@@ -125,7 +132,28 @@ export async function handleSubmitInquiryRequest(
   req: Request,
   runtimeDeps?: SubmitInquiryRuntimeDeps
 ): Promise<Response> {
-  const corsHeaders = buildCorsHeaders(req.headers.get('Origin'), runtimeDeps?.allowedOrigin);
+  const requestOrigin = req.headers.get('Origin');
+  const isDev = isDevelopmentEdgeEnvironment({ isDevelopment: runtimeDeps?.isDevelopment });
+  const corsHeaders = buildCorsHeaders(requestOrigin, runtimeDeps?.allowedOrigin, {
+    isDevelopment: isDev,
+  });
+
+  if (!hasValidCorsConfig(runtimeDeps?.allowedOrigin, { isDevelopment: isDev })) {
+    return jsonResponse(
+      { error: 'Server configuration error.', code: 'SERVER_CONFIG_MISSING' },
+      500,
+      corsHeaders
+    );
+  }
+
+  if (!isAllowedCorsOrigin(requestOrigin, runtimeDeps?.allowedOrigin, { isDevelopment: isDev })) {
+    return jsonResponse(
+      { error: 'Origin not allowed.', code: 'ORIGIN_NOT_ALLOWED' },
+      403,
+      corsHeaders
+    );
+  }
+
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
@@ -152,8 +180,19 @@ export async function handleSubmitInquiryRequest(
       );
     }
 
-    const rateLimitKey = await deriveRateLimitBucketKey(req);
-    if (rateLimitKey && runtimeDeps?.checkInMemoryRateLimit) {
+    const rateLimitKey = await deriveRateLimitBucketKey(req, { isDevelopment: isDev });
+    if (!rateLimitKey) {
+      return jsonResponse(
+        {
+          error: 'Client network identity could not be verified.',
+          code: 'TRUSTED_CLIENT_IP_REQUIRED',
+        },
+        403,
+        corsHeaders
+      );
+    }
+
+    if (runtimeDeps?.checkInMemoryRateLimit) {
       const memCheck = runtimeDeps.checkInMemoryRateLimit(rateLimitKey);
       if (!memCheck.allowed) {
         const retryAfter = String(memCheck.retryAfterSeconds ?? rateLimitWindowSeconds);
@@ -177,7 +216,10 @@ export async function handleSubmitInquiryRequest(
     try {
       rawBody = await readBoundedJsonBody(req, maxBytes);
     } catch (err) {
-      if (err instanceof InquirySubmissionError && err.code === 'INVALID_JSON') {
+      if (
+        err instanceof InquirySubmissionError &&
+        (err.code === 'INVALID_JSON' || err.code === 'INVALID_CONTENT_LENGTH')
+      ) {
         await chargeInquiryRateLimit(serviceClient, {
           ipRateLimitKey: rateLimitKey,
           phoneRateLimitKey: null,

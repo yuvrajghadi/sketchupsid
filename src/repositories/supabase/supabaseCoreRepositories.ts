@@ -1,3 +1,4 @@
+import { inrToPaise } from '../../utils/money';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { filterAndSortArtworks } from '../../services/artworkService';
 import { filterCompatibleFrames } from '../../services/frameService';
@@ -11,6 +12,7 @@ import {
   createConflictError,
   createNetworkError,
   createNotFoundError,
+  createPayloadTooLargeError,
   createRateLimitError,
   createUnauthorizedError,
   createValidationError,
@@ -63,7 +65,7 @@ import {
   normalizeInquiryArtworkUuid,
 } from './supabaseMappers';
 
-function slugifyTitle(title: string): string {
+function slugifyTitle(title: string, fallbackPrefix = 'entry'): string {
   const base = title
     .toLowerCase()
     .trim()
@@ -71,7 +73,38 @@ function slugifyTitle(title: string): string {
     .replace(/\s+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '');
-  return base || `entry-${Date.now().toString(36)}`;
+  return base || `${fallbackPrefix}-${Date.now().toString(36)}`;
+}
+
+function normalizeManualOrTitleSlug(slugInput: string | undefined, fallbackTitle: string, prefix = 'entry'): string {
+  const raw = slugInput?.trim();
+  if (raw) {
+    return raw
+      .toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, '')
+      .replace(/\s+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '');
+  }
+  return slugifyTitle(fallbackTitle, prefix);
+}
+
+function assertNonDataImageUrl(imageUrl: string): string {
+  const trimmed = imageUrl.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) {
+    throw createValidationError(
+      'Inline Data URLs and temporary blob URLs cannot be stored in PostgreSQL; upload via Supabase Storage instead.'
+    );
+  }
+  if (
+    !trimmed.startsWith('/') &&
+    !/^https:\/\//i.test(trimmed) &&
+    !/^(artworks|journal|studio)\/[0-9a-f-]+/i.test(trimmed)
+  ) {
+    throw createValidationError('Image reference must be a canonical Storage path, static / path, or HTTPS URL.');
+  }
+  return trimmed;
 }
 
 function escapeCsvCell(value: string | number | undefined): string {
@@ -214,31 +247,83 @@ export class SupabaseArtworkRepository implements ArtworkRepository {
     return Array.from(set);
   }
 
-  async create(input: ArtworkCreateInput): Promise<Artwork> {
-    if (!input.title?.trim() || !input.slug?.trim()) {
-      throw createValidationError('Artwork title and slug are required.');
+  private async syncArtworkPrintSizes(
+    artworkId: string,
+    printSizes: Artwork['printSizes']
+  ): Promise<void> {
+    const delRes = await this.client
+      .from('artwork_print_sizes')
+      .delete()
+      .eq('artwork_id', artworkId);
+    if (delRes.error) {
+      throw mapSupabaseError(delRes.error, 'Failed to synchronize artwork print sizes.');
     }
+
+    if (!printSizes || printSizes.length === 0) {
+      return;
+    }
+
+    const rows = printSizes.map((ps, index) => ({
+      artwork_id: artworkId,
+      code: ps.id?.trim() || slugifyTitle(ps.label, `print-${index + 1}`),
+      label: ps.label.trim() || `Edition ${index + 1}`,
+      width_inches: ps.widthInches,
+      height_inches: ps.heightInches,
+      price_paise: inrToPaise(ps.priceINR),
+      is_active: true,
+      sort_order: index,
+    }));
+
+    const insertRes = await this.client.from('artwork_print_sizes').insert(rows);
+    if (insertRes.error) {
+      throw mapSupabaseError(insertRes.error, 'Failed to save artwork print sizes.');
+    }
+  }
+
+  async create(input: ArtworkCreateInput): Promise<Artwork> {
+    if (!input.title?.trim()) {
+      throw createValidationError('Artwork title is required.');
+    }
+    const resolvedSlug = normalizeManualOrTitleSlug(input.slug, input.title, 'artwork');
+    if (!resolvedSlug) {
+      throw createValidationError('Artwork URL slug could not be derived from title.');
+    }
+    const safeDirectImageUrl = input.imageUrl ? assertNonDataImageUrl(input.imageUrl) : '';
+
     try {
       const { data, error } = await this.client
         .from('artworks')
-        .insert(mapArtworkCreateToDb(input))
+        .insert(mapArtworkCreateToDb({ ...input, slug: resolvedSlug }))
         .select('*')
         .single();
 
       if (error) throw mapSupabaseError(error, 'Failed to create artwork.');
       const created = data as DbArtworkRow;
 
-      if (input.imageUrl) {
-        const imgRes = await this.client.from('artwork_images').insert({
-          artwork_id: created.id,
-          display_path: input.imageUrl,
-          thumbnail_path: input.imageUrl,
-          alt_text: created.title,
-          sort_order: 0,
-        });
-        if (imgRes.error) {
-          throw mapSupabaseError(imgRes.error, 'Artwork created, but failed saving display image path.');
+      try {
+        if (input.printSizes && input.printSizes.length > 0) {
+          await this.syncArtworkPrintSizes(created.id, input.printSizes);
         }
+
+        if (safeDirectImageUrl) {
+          const imgRes = await this.client.from('artwork_images').insert({
+            artwork_id: created.id,
+            display_path: safeDirectImageUrl,
+            thumbnail_path: safeDirectImageUrl,
+            alt_text: created.title,
+            sort_order: 0,
+          });
+          if (imgRes.error) {
+            throw mapSupabaseError(
+              imgRes.error,
+              'Artwork created, but failed saving display image path.'
+            );
+          }
+        }
+      } catch (childErr) {
+        // Compensating cleanup so half-created artwork records do not linger cleanly
+        await this.client.from('artworks').delete().eq('id', created.id);
+        throw childErr;
       }
 
       const hydrated = await this.hydrateArtworks([created]);
@@ -249,8 +334,21 @@ export class SupabaseArtworkRepository implements ArtworkRepository {
   }
 
   async update(id: string, patch: ArtworkUpdateInput): Promise<Artwork> {
+    const normalizedPatch: ArtworkUpdateInput = { ...patch };
+    if (normalizedPatch.slug !== undefined) {
+      const cleaned = normalizeManualOrTitleSlug(normalizedPatch.slug, normalizedPatch.title ?? '', 'artwork');
+      if (!cleaned) {
+        throw createValidationError('Artwork URL slug cannot be blank.');
+      }
+      normalizedPatch.slug = cleaned;
+    }
+    const directImageUrl =
+      normalizedPatch.imageUrl !== undefined
+        ? assertNonDataImageUrl(normalizedPatch.imageUrl)
+        : undefined;
+
     try {
-      const dbPatch = mapArtworkPatchToDb(patch);
+      const dbPatch = mapArtworkPatchToDb(normalizedPatch);
       const { data, error } = await this.client
         .from('artworks')
         .update(dbPatch)
@@ -262,6 +360,48 @@ export class SupabaseArtworkRepository implements ArtworkRepository {
         throw mapSupabaseError(error, 'Failed to update artwork.', { entity: 'Artwork', identifier: id });
       }
       if (!data) throw createNotFoundError('Artwork', id);
+
+      if (normalizedPatch.printSizes !== undefined) {
+        await this.syncArtworkPrintSizes(
+          id,
+          normalizedPatch.status === 'print_edition' ? normalizedPatch.printSizes : []
+        );
+      }
+
+      if (directImageUrl !== undefined && directImageUrl !== '') {
+        const existingImagesRes = await this.client
+          .from('artwork_images')
+          .select('id')
+          .eq('artwork_id', id)
+          .order('sort_order', { ascending: true });
+        if (existingImagesRes.error) {
+          throw mapSupabaseError(existingImagesRes.error, 'Failed to inspect artwork image record.');
+        }
+        const firstImage = (existingImagesRes.data as Array<{ id: string }> | null)?.[0];
+        if (firstImage?.id) {
+          const updImgRes = await this.client
+            .from('artwork_images')
+            .update({
+              display_path: directImageUrl,
+              thumbnail_path: directImageUrl,
+            })
+            .eq('id', firstImage.id);
+          if (updImgRes.error) {
+            throw mapSupabaseError(updImgRes.error, 'Failed to update artwork image URL.');
+          }
+        } else {
+          const insImgRes = await this.client.from('artwork_images').insert({
+            artwork_id: id,
+            display_path: directImageUrl,
+            thumbnail_path: directImageUrl,
+            alt_text: (data as DbArtworkRow).title,
+            sort_order: 0,
+          });
+          if (insImgRes.error) {
+            throw mapSupabaseError(insImgRes.error, 'Failed to save artwork image URL.');
+          }
+        }
+      }
 
       const hydrated = await this.hydrateArtworks([data as DbArtworkRow]);
       return hydrated[0];
@@ -410,9 +550,11 @@ export class SupabaseFrameRepository implements FrameRepository {
 
 export class SupabaseSettingsRepository implements SettingsRepository {
   private readonly client: SupabaseClient;
+  private readonly storage: SupabaseStorageRepository;
 
-  constructor(client: SupabaseClient) {
+  constructor(client: SupabaseClient, storage?: SupabaseStorageRepository) {
     this.client = client;
+    this.storage = storage ?? new SupabaseStorageRepository(client);
   }
 
   async getById(id: string): Promise<ArtistSettings | null> {
@@ -426,7 +568,7 @@ export class SupabaseSettingsRepository implements SettingsRepository {
 
   async getSettings(): Promise<ArtistSettings> {
     try {
-      // Reads safe public projection view (enforced in 0010_rls_policies.sql)
+      // Reads safe public projection view (enforced in 0010_rls_policies.sql & 0013)
       const { data, error } = await this.client
         .from('public_studio_settings')
         .select('*')
@@ -437,7 +579,7 @@ export class SupabaseSettingsRepository implements SettingsRepository {
       if (!data) {
         throw createNotFoundError('StudioSettings', '1');
       }
-      return mapSettingsRowToDomain(data as DbStudioSettingsRow);
+      return mapSettingsRowToDomain(data as DbStudioSettingsRow, (p) => this.storage.resolvePublicUrl(p));
     } catch (err) {
       throw mapSupabaseError(err, 'Failed to fetch studio settings.');
     }
@@ -455,16 +597,21 @@ export class SupabaseSettingsRepository implements SettingsRepository {
   }
 
   async updateSettings(patch: Partial<ArtistSettings>): Promise<ArtistSettings> {
+    const safePatch: Partial<ArtistSettings> = { ...patch };
+    if (safePatch.artistPortraitUrl !== undefined) {
+      safePatch.artistPortraitUrl = assertNonDataImageUrl(safePatch.artistPortraitUrl);
+    }
+
     try {
       const { data, error } = await this.client
         .from('studio_settings')
-        .update(mapSettingsPatchToDb(patch))
+        .update(mapSettingsPatchToDb(safePatch))
         .eq('id', 1)
         .select('*')
         .single();
 
       if (error) throw mapSupabaseError(error, 'Failed to update studio settings.');
-      return mapSettingsRowToDomain(data as DbStudioSettingsRow);
+      return mapSettingsRowToDomain(data as DbStudioSettingsRow, (p) => this.storage.resolvePublicUrl(p));
     } catch (err) {
       throw mapSupabaseError(err, 'Failed to update studio settings.');
     }
@@ -477,9 +624,11 @@ export class SupabaseSettingsRepository implements SettingsRepository {
 
 export class SupabaseJournalRepository implements JournalRepository {
   private readonly client: SupabaseClient;
+  private readonly storage: SupabaseStorageRepository;
 
-  constructor(client: SupabaseClient) {
+  constructor(client: SupabaseClient, storage?: SupabaseStorageRepository) {
     this.client = client;
+    this.storage = storage ?? new SupabaseStorageRepository(client);
   }
 
   async getById(id: string): Promise<JournalEntry | null> {
@@ -491,7 +640,9 @@ export class SupabaseJournalRepository implements JournalRepository {
         .maybeSingle();
 
       if (error) throw mapSupabaseError(error, 'Failed to load journal entry.');
-      return data ? mapJournalRowToDomain(data as DbJournalEntryRow) : null;
+      return data
+        ? mapJournalRowToDomain(data as DbJournalEntryRow, (p) => this.storage.resolvePublicUrl(p))
+        : null;
     } catch (err) {
       throw mapSupabaseError(err, 'Failed to load journal entry.');
     }
@@ -508,7 +659,9 @@ export class SupabaseJournalRepository implements JournalRepository {
       }
       const { data, error } = await query.maybeSingle();
       if (error) throw mapSupabaseError(error, 'Failed to load journal entry by slug.');
-      return data ? mapJournalRowToDomain(data as DbJournalEntryRow) : null;
+      return data
+        ? mapJournalRowToDomain(data as DbJournalEntryRow, (p) => this.storage.resolvePublicUrl(p))
+        : null;
     } catch (err) {
       throw mapSupabaseError(err, 'Failed to load journal entry by slug.');
     }
@@ -528,7 +681,9 @@ export class SupabaseJournalRepository implements JournalRepository {
 
       const { data, error } = await query;
       if (error) throw mapSupabaseError(error, 'Failed to list journal entries.');
-      return ((data ?? []) as DbJournalEntryRow[]).map(mapJournalRowToDomain);
+      return ((data ?? []) as DbJournalEntryRow[]).map((row) =>
+        mapJournalRowToDomain(row, (p) => this.storage.resolvePublicUrl(p))
+      );
     } catch (err) {
       throw mapSupabaseError(err, 'Failed to list journal entries.');
     }
@@ -542,26 +697,41 @@ export class SupabaseJournalRepository implements JournalRepository {
     if (!input.title?.trim() || !input.content?.trim()) {
       throw createValidationError('Journal entry title and content are required.');
     }
-    const slug = slugifyTitle(input.title);
+    const slug = normalizeManualOrTitleSlug(input.slug, input.title, 'entry');
+    if (!slug) {
+      throw createValidationError('Journal URL slug could not be derived.');
+    }
+    const safeCover = input.coverImageUrl ? assertNonDataImageUrl(input.coverImageUrl) : undefined;
     try {
       const { data, error } = await this.client
         .from('journal_entries')
-        .insert(mapJournalCreateToDb(input, slug))
+        .insert(mapJournalCreateToDb({ ...input, coverImageUrl: safeCover }, slug))
         .select('*')
         .single();
 
       if (error) throw mapSupabaseError(error, 'Failed to create journal entry.');
-      return mapJournalRowToDomain(data as DbJournalEntryRow);
+      return mapJournalRowToDomain(data as DbJournalEntryRow, (p) => this.storage.resolvePublicUrl(p));
     } catch (err) {
       throw mapSupabaseError(err, 'Failed to create journal entry.');
     }
   }
 
   async update(id: string, patch: JournalUpdateInput): Promise<JournalEntry> {
+    const normalizedPatch: JournalUpdateInput = { ...patch };
+    if (normalizedPatch.slug !== undefined) {
+      const cleaned = normalizeManualOrTitleSlug(normalizedPatch.slug, normalizedPatch.title ?? '', 'entry');
+      if (!cleaned) {
+        throw createValidationError('Journal URL slug cannot be blank.');
+      }
+      normalizedPatch.slug = cleaned;
+    }
+    if (normalizedPatch.coverImageUrl !== undefined) {
+      normalizedPatch.coverImageUrl = assertNonDataImageUrl(normalizedPatch.coverImageUrl);
+    }
     try {
       const { data, error } = await this.client
         .from('journal_entries')
-        .update(mapJournalPatchToDb(patch))
+        .update(mapJournalPatchToDb(normalizedPatch))
         .eq('id', id)
         .select('*')
         .maybeSingle();
@@ -570,7 +740,7 @@ export class SupabaseJournalRepository implements JournalRepository {
         throw mapSupabaseError(error, 'Failed to update journal entry.', { entity: 'JournalEntry', identifier: id });
       }
       if (!data) throw createNotFoundError('JournalEntry', id);
-      return mapJournalRowToDomain(data as DbJournalEntryRow);
+      return mapJournalRowToDomain(data as DbJournalEntryRow, (p) => this.storage.resolvePublicUrl(p));
     } catch (err) {
       throw mapSupabaseError(err, 'Failed to update journal entry.', { entity: 'JournalEntry', identifier: id });
     }
@@ -695,6 +865,12 @@ export class SupabaseInquiryRepository implements InquiryRepository {
           }
           if (status === 401 || status === 403) {
             throw createUnauthorizedError(msg);
+          }
+          if (status === 413 || errPayload.code === 'PAYLOAD_TOO_LARGE') {
+            throw createPayloadTooLargeError(
+              'Your inquiry details exceed the maximum allowed size. Please shorten your notes and try again.',
+              { status: 413, code: errPayload.code ?? 'PAYLOAD_TOO_LARGE' }
+            );
           }
           if (status === 400 || status === 415 || status === 422) {
             throw createValidationError(msg);

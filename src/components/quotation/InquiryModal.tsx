@@ -4,15 +4,10 @@ import type { Artwork } from '../../types/artwork';
 import type { FrameMolding, PriceBreakdown } from '../../types/framing';
 import type { CustomerLead } from '../../types/lead';
 import { getRepositoryProvider } from '../../repositories';
+import { isRepositoryError } from '../../repositories/errors';
 import { buildWhatsAppUrl } from '../../services/leadService';
 import { formatDimensions, formatINR } from '../../utils/formatCurrency';
-
-function createInquiryIdempotencyKey(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `inq-${crypto.randomUUID()}`;
-  }
-  return `inq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
+import { InquiryIdempotencyTracker } from '../../utils/idempotency';
 
 interface InquiryModalProps {
   isOpen: boolean;
@@ -91,7 +86,9 @@ export function InquiryModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [savedLead, setSavedLead] = useState<CustomerLead | null>(null);
   const [waUrl, setWaUrl] = useState<string | null>(null);
-  const idempotencyKeyRef = useRef<string>(createInquiryIdempotencyKey());
+  const idempotencyTrackerRef = useRef<InquiryIdempotencyTracker>(
+    new InquiryIdempotencyTracker('inq')
+  );
   const wasOpenRef = useRef(isOpen);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -103,7 +100,7 @@ export function InquiryModal({
     setError('');
     setNotes('');
     setIsSubmitting(false);
-    idempotencyKeyRef.current = createInquiryIdempotencyKey();
+    idempotencyTrackerRef.current.reset();
   }, [artwork.id]);
 
   useEffect(() => {
@@ -117,7 +114,7 @@ export function InquiryModal({
       setError('');
       setNotes('');
       setIsSubmitting(false);
-      idempotencyKeyRef.current = createInquiryIdempotencyKey();
+      idempotencyTrackerRef.current.reset();
     }
     wasOpenRef.current = isOpen;
   }, [isOpen]);
@@ -187,37 +184,48 @@ export function InquiryModal({
     setError('');
     setIsSubmitting(true);
 
+    const leadPayload = {
+      customerName: customerName.trim(),
+      phone: phone.trim(),
+      email: email.trim(),
+      notes: notes.trim(),
+      inquiryType: (isSold ? 'commission_or_print' : 'acquisition') as
+        | 'commission_or_print'
+        | 'acquisition',
+      artworkId: artwork.id,
+      artworkTitle: artwork.title,
+      artworkDimensions: formatDimensions(artWidthInches, artHeightInches, artwork.depthInches),
+      selectedFrameSKU: selectedFrame ? selectedFrame.sku : 'UNFRAMED',
+      selectedFrameName: selectedFrame ? selectedFrame.name : 'No Frame (Unframed)',
+      matboardWidth: effectiveMat,
+      matboardColor: effectiveMat > 0 ? matboardColorLabel : 'None',
+      glazing: selectedFrame ? glazingLabel : 'None',
+      printSize: selectedPrintLabel,
+      priceBreakdown: breakdown,
+      totalPriceINR: breakdown.totalPriceINR,
+    };
+    const payloadFingerprint = JSON.stringify(leadPayload);
+    const idempotencyKey = idempotencyTrackerRef.current.prepareKeyForPayload(payloadFingerprint);
+
     try {
       const provider = getRepositoryProvider();
       const lead = await provider.inquiries.create({
-        customerName: customerName.trim(),
-        phone: phone.trim(),
-        email: email.trim(),
-        notes: notes.trim(),
-        inquiryType: isSold ? 'commission_or_print' : 'acquisition',
-        artworkId: artwork.id,
-        artworkTitle: artwork.title,
-        artworkDimensions: formatDimensions(artWidthInches, artHeightInches, artwork.depthInches),
-        selectedFrameSKU: selectedFrame ? selectedFrame.sku : 'UNFRAMED',
-        selectedFrameName: selectedFrame ? selectedFrame.name : 'No Frame (Unframed)',
-        matboardWidth: effectiveMat,
-        matboardColor: effectiveMat > 0 ? matboardColorLabel : 'None',
-        glazing: selectedFrame ? glazingLabel : 'None',
-        printSize: selectedPrintLabel,
-        priceBreakdown: breakdown,
-        totalPriceINR: breakdown.totalPriceINR,
-        idempotencyKey: idempotencyKeyRef.current,
+        ...leadPayload,
+        idempotencyKey,
       });
 
       const url = buildWhatsAppUrl(whatsappNumber, lead);
       setSavedLead(lead);
       setWaUrl(url);
-      idempotencyKeyRef.current = createInquiryIdempotencyKey();
+      idempotencyTrackerRef.current.reset();
 
       if (url && typeof window !== 'undefined' && typeof window.open === 'function') {
         window.open(url, '_blank', 'noopener,noreferrer');
       }
     } catch (err) {
+      if (isRepositoryError(err) && (err.code === 'CONFLICT' || err.status === 409)) {
+        idempotencyTrackerRef.current.markConflict(payloadFingerprint);
+      }
       setError(
         err instanceof Error && err.message
           ? err.message

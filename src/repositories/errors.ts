@@ -1,7 +1,11 @@
 export type RepositoryErrorCode =
   | 'NOT_FOUND'
   | 'VALIDATION_ERROR'
+  | 'PAYLOAD_TOO_LARGE'
   | 'UNAUTHORIZED'
+  | 'FORBIDDEN'
+  | 'MFA_AAL2_REQUIRED'
+  | 'IMAGE_ENCODER_UNAVAILABLE'
   | 'RATE_LIMITED'
   | 'NETWORK_ERROR'
   | 'CONFLICT'
@@ -46,6 +50,16 @@ export function createValidationError(
 ): RepositoryError {
   return new RepositoryError('VALIDATION_ERROR', message, {
     status: 400,
+    details,
+  });
+}
+
+export function createPayloadTooLargeError(
+  message = 'Your submission exceeds the maximum allowed size. Please shorten your text and try again.',
+  details?: Record<string, unknown>
+): RepositoryError {
+  return new RepositoryError('PAYLOAD_TOO_LARGE', message, {
+    status: 413,
     details,
   });
 }

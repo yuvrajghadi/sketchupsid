@@ -3,9 +3,10 @@ import { createValidationError } from '../errors';
 import type {
   ArtworkStorageAdapter,
   ArtworkStorageMediaResult,
+  EditorialUploadResult,
   OriginalSignedUrlResult,
 } from '../interfaces';
-import { mapSupabaseError } from './supabaseErrorHelper';
+import { mapEdgeFunctionInvokeError, mapSupabaseError } from './supabaseErrorHelper';
 import type { DbPublicArtworkImageRow } from './supabaseMappers';
 
 export const PUBLIC_ARTWORK_STORAGE_BUCKET = 'artwork-public';
@@ -98,7 +99,10 @@ export class SupabaseStorageRepository implements ArtworkStorageAdapter {
       });
 
       if (error) {
-        throw mapSupabaseError(error, 'Failed to generate signed URL for private original.');
+        throw await mapEdgeFunctionInvokeError(
+          error,
+          'Failed to generate signed URL for private original.'
+        );
       }
 
       const payload = data as { signedUrl?: string; expiresInSeconds?: number } | null;
@@ -138,7 +142,7 @@ export class SupabaseStorageRepository implements ArtworkStorageAdapter {
       });
 
       if (error) {
-        throw mapSupabaseError(error, 'Failed to upload artwork media.');
+        throw await mapEdgeFunctionInvokeError(error, 'Failed to upload artwork media.');
       }
 
       const res = data as {
@@ -178,7 +182,7 @@ export class SupabaseStorageRepository implements ArtworkStorageAdapter {
       });
 
       if (error) {
-        throw mapSupabaseError(error, 'Failed to replace artwork media.');
+        throw await mapEdgeFunctionInvokeError(error, 'Failed to replace artwork media.');
       }
 
       const res = data as {
@@ -201,6 +205,47 @@ export class SupabaseStorageRepository implements ArtworkStorageAdapter {
     }
   }
 
+  async uploadEditorialMedia(params: {
+    scope: 'journal' | 'studio';
+    webpBlob: Blob;
+    entryId?: string;
+  }): Promise<EditorialUploadResult> {
+    if (params.scope === 'journal' && !params.entryId?.trim()) {
+      throw createValidationError('Journal entry ID is required for journal editorial uploads.');
+    }
+    try {
+      const form = new FormData();
+      form.set('action', 'upload-editorial');
+      form.set('scope', params.scope);
+      if (params.entryId) {
+        form.set('entryId', params.entryId.trim());
+      }
+      form.set('file', params.webpBlob, 'display.webp');
+
+      const { data, error } = await this.client.functions.invoke('admin-artwork-media', {
+        body: form,
+      });
+
+      if (error) {
+        throw await mapEdgeFunctionInvokeError(error, 'Failed to upload editorial image.');
+      }
+
+      const res = data as { publicPath?: string; width?: number; height?: number } | null;
+      if (!res?.publicPath) {
+        throw createValidationError('Editorial media response was missing publicPath.');
+      }
+
+      return {
+        publicPath: res.publicPath,
+        publicUrl: this.resolvePublicUrl(res.publicPath),
+        width: res.width ?? 0,
+        height: res.height ?? 0,
+      };
+    } catch (err) {
+      throw mapSupabaseError(err, 'Failed to upload editorial image.');
+    }
+  }
+
   async deleteArtworkMedia(imageId: string): Promise<boolean> {
     if (!imageId.trim()) {
       throw createValidationError('Artwork image ID is required for deletion.');
@@ -211,7 +256,7 @@ export class SupabaseStorageRepository implements ArtworkStorageAdapter {
       });
 
       if (error) {
-        throw mapSupabaseError(error, 'Failed to delete artwork media.');
+        throw await mapEdgeFunctionInvokeError(error, 'Failed to delete artwork media.');
       }
       return true;
     } catch (err) {

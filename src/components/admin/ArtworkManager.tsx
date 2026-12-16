@@ -1,5 +1,5 @@
-import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
-import { AlertTriangle, CheckCircle2, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { AlertTriangle, CheckCircle2, ExternalLink, Pencil, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react';
 import type {
   Artwork,
   ArtworkCreateInput,
@@ -7,9 +7,11 @@ import type {
   ArtworkStatus,
   PrintSizeOption,
 } from '../../types/artwork';
-import { artworkService } from '../../services/artworkService';
-import { getStorageHealth } from '../../services/storageService';
-import { processUploadedArtworkImage } from '../../utils/imageUtils';
+import { getRepositoryProvider } from '../../repositories';
+import {
+  encodeImageFileToWebpDerivatives,
+  processUploadedArtworkImage,
+} from '../../utils/imageUtils';
 import { formatDimensions, formatINR } from '../../utils/formatCurrency';
 import { StatusBadge } from '../common/StatusBadge';
 import { ArtworkImage } from '../common/ArtworkImage';
@@ -52,21 +54,74 @@ const EMPTY_FORM: ArtworkCreateInput = {
   printSizes: [],
 };
 
+function getErrorMessage(err: unknown, fallback: string): string {
+  if (err && typeof err === 'object' && 'message' in err && typeof err.message === 'string') {
+    return err.message;
+  }
+  return fallback;
+}
+
 export function ArtworkManager() {
-  const [artworks, setArtworks] = useState<Artwork[]>(() => artworkService.list());
+  const [artworks, setArtworks] = useState<Artwork[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingPrimaryImageId, setEditingPrimaryImageId] = useState<string | null>(null);
+  const [editingInitialImageUrl, setEditingInitialImageUrl] = useState<string>('');
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState<ArtworkCreateInput>(EMPTY_FORM);
+  const [pendingUploadFile, setPendingUploadFile] = useState<File | null>(null);
   const [uploadError, setUploadError] = useState('');
   const [uploadMeta, setUploadMeta] = useState('');
-  const [storageWarning, setStorageWarning] = useState<string | null>(
-    () => getStorageHealth().quotaWarning
-  );
+  const [signedOriginalPreview, setSignedOriginalPreview] = useState<{
+    title: string;
+    url: string;
+    expiresInSeconds: number;
+  } | null>(null);
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
+  const requestIdRef = useRef(0);
+  const objectPreviewUrlRef = useRef<string | null>(null);
 
-  const reload = () => {
-    setArtworks(artworkService.list());
-    setStorageWarning(getStorageHealth().quotaWarning);
-  };
+  const clearPendingObjectUrl = useCallback(() => {
+    if (objectPreviewUrlRef.current && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(objectPreviewUrlRef.current);
+      objectPreviewUrlRef.current = null;
+    }
+  }, []);
+
+  const reload = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const provider = getRepositoryProvider();
+      const [items, health] = await Promise.all([
+        provider.artworks.getAll(),
+        provider.getHealth(),
+      ]);
+      if (requestId !== requestIdRef.current) return;
+      setArtworks(items);
+      setStorageWarning(health.quotaWarning);
+    } catch (err) {
+      if (requestId !== requestIdRef.current) return;
+      setLoadError(getErrorMessage(err, 'Failed to load artwork catalogue.'));
+    } finally {
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+    return () => {
+      requestIdRef.current += 1;
+      clearPendingObjectUrl();
+    };
+  }, [clearPendingObjectUrl, reload]);
 
   const categorySuggestions = useMemo(() => {
     const merged = new Set(COLLECTION_SUGGESTIONS);
@@ -82,15 +137,24 @@ export function ArtworkManager() {
   );
 
   const openCreate = () => {
+    clearPendingObjectUrl();
     setEditingId(null);
+    setEditingPrimaryImageId(null);
+    setEditingInitialImageUrl('');
+    setPendingUploadFile(null);
     setForm({ ...EMPTY_FORM, printSizes: [] });
     setUploadError('');
     setUploadMeta('');
+    setActionError(null);
     setFormOpen(true);
   };
 
   const openEdit = (artwork: Artwork) => {
+    clearPendingObjectUrl();
     setEditingId(artwork.id);
+    setEditingPrimaryImageId(artwork.primaryImageId ?? null);
+    setEditingInitialImageUrl(artwork.imageUrl ?? '');
+    setPendingUploadFile(null);
     setForm({
       ...artwork,
       category: artwork.category ?? '',
@@ -100,7 +164,14 @@ export function ArtworkManager() {
     });
     setUploadError('');
     setUploadMeta('');
+    setActionError(null);
     setFormOpen(true);
+  };
+
+  const closeForm = () => {
+    clearPendingObjectUrl();
+    setPendingUploadFile(null);
+    setFormOpen(false);
   };
 
   const handleImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -108,6 +179,31 @@ export function ArtworkManager() {
     if (!file) return;
     setUploadError('');
     setUploadMeta('');
+
+    const provider = getRepositoryProvider();
+    if (provider.kind !== 'local' && provider.storage) {
+      if (file.type && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type.toLowerCase())) {
+        setUploadError('Unsupported file type. Only JPEG, PNG, and WebP images are permitted.');
+        return;
+      }
+      if (file.size > 15 * 1024 * 1024) {
+        setUploadError('Original artwork file exceeds the 15 MiB limit.');
+        return;
+      }
+      clearPendingObjectUrl();
+      setPendingUploadFile(file);
+      const kb = Math.max(1, Math.round(file.size / 1024));
+      if (typeof URL.createObjectURL === 'function') {
+        const objectUrl = URL.createObjectURL(file);
+        objectPreviewUrlRef.current = objectUrl;
+        setForm((prev) => ({ ...prev, imageUrl: objectUrl }));
+      }
+      setUploadMeta(
+        `Ready for Supabase Storage upload (${file.name}, ~${kb} KB). Original stays private; display/thumb WebP derivatives are generated on save.`
+      );
+      return;
+    }
+
     try {
       const processed = await processUploadedArtworkImage(file);
       setForm((prev) => ({ ...prev, imageUrl: processed.dataUrl }));
@@ -156,39 +252,182 @@ export function ArtworkManager() {
     }));
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!form.title.trim()) return;
-
-    const payload: ArtworkCreateInput = {
-      ...form,
-      title: form.title.trim(),
-      slug: form.slug.trim(),
-      category: form.category?.trim() || undefined,
-      isProvisional: Boolean(form.isProvisional),
-      isDemo: Boolean(form.isDemo),
-      printSizes:
-        form.status === 'print_edition' && form.printSizes?.length ? form.printSizes : undefined,
-    };
-
-    if (editingId) {
-      artworkService.update(editingId, payload);
-    } else {
-      artworkService.create(payload);
+    if (isSaving) return;
+    if (!form.title.trim()) {
+      setActionError('Artwork title is required.');
+      return;
     }
-    reload();
-    setFormOpen(false);
+
+    setIsSaving(true);
+    setActionError(null);
+    setUploadError('');
+
+    try {
+      const provider = getRepositoryProvider();
+      const isRemoteMediaMode = provider.kind !== 'local' && Boolean(provider.storage);
+
+      // 1. Pre-encode WebP derivatives BEFORE inserting a brand-new DB row so client WebP/validation errors never leave orphan records.
+      const preparedDerivatives =
+        pendingUploadFile && isRemoteMediaMode
+          ? await encodeImageFileToWebpDerivatives(pendingUploadFile)
+          : null;
+
+      // In Supabase mode: never persist temporary blob: or inline data: URLs; avoid overwriting unchanged Storage public URLs on edit.
+      const trimmedImageUrl = form.imageUrl.trim();
+      let submittedImageUrl = trimmedImageUrl;
+      if (provider.kind !== 'local') {
+        if (pendingUploadFile || trimmedImageUrl.startsWith('blob:') || trimmedImageUrl.startsWith('data:')) {
+          submittedImageUrl = '';
+        } else if (editingId && trimmedImageUrl === editingInitialImageUrl.trim()) {
+          submittedImageUrl = '';
+        }
+      }
+
+      const payload: ArtworkCreateInput = {
+        ...form,
+        imageUrl: submittedImageUrl,
+        title: form.title.trim(),
+        slug: form.slug.trim(),
+        category: form.category?.trim() || undefined,
+        isProvisional: Boolean(form.isProvisional),
+        isDemo: Boolean(form.isDemo),
+        printSizes:
+          form.status === 'print_edition' && form.printSizes?.length
+            ? form.printSizes
+            : editingId
+              ? []
+              : undefined,
+      };
+
+      const saved = editingId
+        ? await provider.artworks.update(editingId, {
+            ...payload,
+            // Preserve untouched Storage public URLs cleanly when editing metadata only
+            ...(submittedImageUrl === '' && editingId && !pendingUploadFile
+              ? { imageUrl: undefined }
+              : {}),
+          })
+        : await provider.artworks.create(payload);
+
+      if (pendingUploadFile && preparedDerivatives && provider.storage) {
+        try {
+          const mediaResult = editingPrimaryImageId
+            ? await provider.storage.replaceArtworkMedia({
+                imageId: editingPrimaryImageId,
+                originalFile: pendingUploadFile,
+                displayWebp: preparedDerivatives.displayWebp,
+                thumbnailWebp: preparedDerivatives.thumbnailWebp,
+                altText: saved.title,
+              })
+            : await provider.storage.uploadArtworkMedia({
+                artworkId: saved.id,
+                originalFile: pendingUploadFile,
+                displayWebp: preparedDerivatives.displayWebp,
+                thumbnailWebp: preparedDerivatives.thumbnailWebp,
+                altText: saved.title,
+                sortOrder: 0,
+              });
+          setEditingPrimaryImageId(mediaResult.imageId);
+        } catch (uploadErr) {
+          if (!editingId) {
+            // Compensating rollback for newly created artwork so partial failures never leave orphan records.
+            let rolledBack = false;
+            try {
+              rolledBack = await provider.artworks.delete(saved.id);
+            } catch {
+              rolledBack = false;
+            }
+            if (!rolledBack) {
+              // Preserve created ID so retry updates rather than duplicating.
+              setEditingId(saved.id);
+              await reload();
+            }
+          } else {
+            // Existing artwork metadata stays preserved without deleting valid user data.
+            await reload();
+          }
+          throw uploadErr;
+        }
+      }
+
+      clearPendingObjectUrl();
+      setPendingUploadFile(null);
+      await reload();
+      setFormOpen(false);
+    } catch (err) {
+      setActionError(getErrorMessage(err, 'Failed to save artwork changes.'));
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const handleMarkVerified = (art: Artwork) => {
-    artworkService.update(art.id, { isProvisional: false });
-    reload();
+  const handleMarkVerified = async (art: Artwork) => {
+    if (isSaving) return;
+    setIsSaving(true);
+    setActionError(null);
+    try {
+      const provider = getRepositoryProvider();
+      await provider.artworks.update(art.id, { isProvisional: false });
+      await reload();
+    } catch (err) {
+      setActionError(getErrorMessage(err, 'Failed to verify artwork metadata.'));
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const handleDelete = (id: string, title: string) => {
-    if (window.confirm(`Remove "${title}" from the studio catalogue?`)) {
-      artworkService.remove(id);
-      reload();
+  const handleDelete = async (id: string, title: string) => {
+    if (isSaving) return;
+    if (!window.confirm(`Remove "${title}" from the studio catalogue?`)) return;
+    setIsSaving(true);
+    setActionError(null);
+    try {
+      const provider = getRepositoryProvider();
+      await provider.artworks.delete(id);
+      await reload();
+    } catch (err) {
+      setActionError(getErrorMessage(err, 'Failed to remove artwork from catalogue.'));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleViewSignedOriginal = async (art: Artwork) => {
+    const provider = getRepositoryProvider();
+    if (!provider.storage || !art.primaryImageId || isSaving) return;
+    setIsSaving(true);
+    setActionError(null);
+    try {
+      const result = await provider.storage.getOriginalSignedUrl(art.primaryImageId, 180);
+      setSignedOriginalPreview({
+        title: art.title,
+        url: result.signedUrl,
+        expiresInSeconds: result.expiresInSeconds,
+      });
+    } catch (err) {
+      setActionError(getErrorMessage(err, 'Unable to generate signed original URL.'));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDeletePrimaryMedia = async () => {
+    const provider = getRepositoryProvider();
+    if (!provider.storage || !editingPrimaryImageId || isSaving) return;
+    if (!window.confirm('Delete the uploaded Storage media assets for this artwork?')) return;
+    setIsSaving(true);
+    setActionError(null);
+    try {
+      await provider.storage.deleteArtworkMedia(editingPrimaryImageId);
+      setEditingPrimaryImageId(null);
+      setForm((prev) => ({ ...prev, imageUrl: '' }));
+      await reload();
+    } catch (err) {
+      setActionError(getErrorMessage(err, 'Failed to delete stored artwork media.'));
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -231,6 +470,59 @@ export function ArtworkManager() {
         </div>
       )}
 
+      {actionError && (
+        <div className="border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-800" role="alert">
+          {actionError}
+        </div>
+      )}
+
+      {signedOriginalPreview && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-[#244FDC]/30 bg-white px-4 py-3 text-xs">
+          <div className="min-w-0">
+            <span className="font-mono font-medium uppercase">
+              Private Original ({signedOriginalPreview.expiresInSeconds}s TTL):
+            </span>{' '}
+            <span className="text-[#171717]/80">{signedOriginalPreview.title}</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <a
+              href={signedOriginalPreview.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-mono text-[11px] text-[#244FDC] uppercase underline"
+            >
+              Open Original <ExternalLink className="h-3 w-3" />
+            </a>
+            <button
+              type="button"
+              onClick={() => setSignedOriginalPreview(null)}
+              className="font-mono text-[11px] text-[#77716A] uppercase hover:text-[#18181B]"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-800" role="alert">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void reload()}
+            className="inline-flex items-center gap-1 border border-red-400 px-3 py-1 font-mono text-[11px] uppercase"
+          >
+            <RefreshCw className="h-3 w-3" /> Retry
+          </button>
+        </div>
+      )}
+
+      {loading && artworks.length === 0 && (
+        <div className="border border-[#E7E3DC] bg-white px-4 py-8 text-center font-mono text-xs text-[#77716A] uppercase">
+          Loading Artwork Catalogue…
+        </div>
+      )}
+
       {formOpen && (
         <form
           onSubmit={handleSubmit}
@@ -242,7 +534,7 @@ export function ArtworkManager() {
             </h3>
             <button
               type="button"
-              onClick={() => setFormOpen(false)}
+              onClick={closeForm}
               className="p-1 text-[#77716A] hover:text-[#18181B]"
               aria-label="Close artwork editor"
             >
@@ -583,20 +875,36 @@ export function ArtworkManager() {
             </div>
           )}
 
-          <div className="flex justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={() => setFormOpen(false)}
-              className="border border-[#E7E3DC] px-4 py-2 text-xs uppercase"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="bg-[#18181B] px-5 py-2 text-xs font-medium tracking-[0.14em] text-[#FAF9F6] uppercase hover:bg-[#B08D57]"
-            >
-              {editingId ? 'Save Changes' : 'Create Artwork'}
-            </button>
+          <div className="flex flex-wrap justify-between gap-3 pt-2">
+            <div>
+              {editingPrimaryImageId && getRepositoryProvider().storage && (
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => void handleDeletePrimaryMedia()}
+                  className="border border-red-200 px-3 py-2 text-xs text-red-700 uppercase hover:bg-red-50 disabled:opacity-50"
+                >
+                  Remove Storage Media
+                </button>
+              )}
+            </div>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={closeForm}
+                className="border border-[#E7E3DC] px-4 py-2 text-xs uppercase disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSaving}
+                className="bg-[#18181B] px-5 py-2 text-xs font-medium tracking-[0.14em] text-[#FAF9F6] uppercase hover:bg-[#B08D57] disabled:opacity-50"
+              >
+                {isSaving ? 'Saving…' : editingId ? 'Save Changes' : 'Create Artwork'}
+              </button>
+            </div>
           </div>
         </form>
       )}
@@ -644,11 +952,22 @@ export function ArtworkManager() {
             </div>
 
             <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[#E7E3DC] pt-3">
+              {art.primaryImageId && getRepositoryProvider().storage && (
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => void handleViewSignedOriginal(art)}
+                  className="inline-flex items-center gap-1 border border-[#244FDC]/30 px-2.5 py-1.5 text-xs text-[#244FDC] hover:border-[#244FDC] disabled:opacity-50"
+                >
+                  Original
+                </button>
+              )}
               {art.isProvisional && (
                 <button
                   type="button"
-                  onClick={() => handleMarkVerified(art)}
-                  className="inline-flex items-center gap-1 border border-[#2F6B48]/40 bg-[#EFF7F2] px-2.5 py-1.5 text-xs text-[#2F6B48] hover:border-[#2F6B48]"
+                  disabled={isSaving}
+                  onClick={() => void handleMarkVerified(art)}
+                  className="inline-flex items-center gap-1 border border-[#2F6B48]/40 bg-[#EFF7F2] px-2.5 py-1.5 text-xs text-[#2F6B48] hover:border-[#2F6B48] disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-3 w-3" />
                   Mark Verified
@@ -656,16 +975,18 @@ export function ArtworkManager() {
               )}
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={() => openEdit(art)}
-                className="inline-flex items-center gap-1 border border-[#E7E3DC] px-3 py-1.5 text-xs text-[#18181B] hover:border-[#18181B]"
+                className="inline-flex items-center gap-1 border border-[#E7E3DC] px-3 py-1.5 text-xs text-[#18181B] hover:border-[#18181B] disabled:opacity-50"
               >
                 <Pencil className="h-3 w-3" />
                 Edit
               </button>
               <button
                 type="button"
-                onClick={() => handleDelete(art.id, art.title)}
-                className="inline-flex items-center gap-1 border border-red-200 px-3 py-1.5 text-xs text-red-700 hover:bg-red-50"
+                disabled={isSaving}
+                onClick={() => void handleDelete(art.id, art.title)}
+                className="inline-flex items-center gap-1 border border-red-200 px-3 py-1.5 text-xs text-red-700 hover:bg-red-50 disabled:opacity-50"
               >
                 <Trash2 className="h-3 w-3" />
                 Delete

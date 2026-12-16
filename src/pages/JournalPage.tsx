@@ -1,8 +1,10 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { useArtistSettings } from '../hooks/useArtistSettings';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
-import { journalService } from '../services/journalService';
+import { getRepositoryProvider } from '../repositories';
+import type { JournalEntry } from '../types/journal';
 
 function formatDate(iso?: string): string | null {
   if (!iso) return null;
@@ -17,7 +19,40 @@ function formatDate(iso?: string): string | null {
 
 export function JournalPage() {
   const { settings } = useArtistSettings();
-  const entries = journalService.listPublished();
+  const [entries, setEntries] = useState<JournalEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const requestIdRef = useRef(0);
+
+  const loadEntries = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const provider = getRepositoryProvider();
+      const loaded = await provider.journal.listPublished();
+      if (requestId !== requestIdRef.current) return;
+      setEntries(loaded.filter((entry) => entry.status === 'published'));
+    } catch (err) {
+      if (requestId !== requestIdRef.current) return;
+      const msg =
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Unable to load studio journal entries.';
+      setError(msg);
+    } finally {
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadEntries();
+    return () => {
+      requestIdRef.current += 1;
+    };
+  }, [loadEntries]);
 
   useDocumentMeta({
     title: `Studio Journal — ${settings.artistName}`,
@@ -44,7 +79,27 @@ export function JournalPage() {
         </div>
       </div>
 
-      {entries.length === 0 ? (
+      {loading ? (
+        <div className="py-20 text-center">
+          <p className="font-mono text-xs tracking-[0.2em] text-[#171717]/70 uppercase">
+            Loading Studio Journal…
+          </p>
+        </div>
+      ) : error ? (
+        <div className="py-20 text-center" role="alert">
+          <p className="font-serif text-3xl font-light text-[#171717]">
+            Unable to load journal entries.
+          </p>
+          <p className="mx-auto mt-3 max-w-md text-sm text-[#171717]/75">{error}</p>
+          <button
+            type="button"
+            onClick={() => void loadEntries()}
+            className="mt-6 border border-[#171717] bg-[#171717] px-6 py-3 font-mono text-[11px] tracking-[0.2em] text-[#F4EBDD] uppercase hover:bg-[#B94E35] hover:border-[#B94E35]"
+          >
+            Retry Loading Journal
+          </button>
+        </div>
+      ) : entries.length === 0 ? (
         <div className="py-20 text-center">
           <p className="font-serif text-3xl font-light text-[#171717]">
             No journal entries have been published yet.

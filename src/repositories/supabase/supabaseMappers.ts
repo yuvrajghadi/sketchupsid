@@ -303,6 +303,7 @@ export function mapArtworkRowToDomain(
     isStretchedCanvas: row.is_stretched_canvas,
     imageUrl: resolvedDisplay || resolvedThumb || '',
     ...(resolvedThumb ? { thumbnailUrl: resolvedThumb } : {}),
+    ...(primaryImage?.id ? { primaryImageId: primaryImage.id } : {}),
     description: row.description ?? '',
     provenance: row.provenance,
     printSizes: printSizes.length > 0 ? printSizes : undefined,
@@ -313,6 +314,7 @@ export function mapArtworkRowToDomain(
 }
 
 export function mapArtworkCreateToDb(input: ArtworkCreateInput): Record<string, unknown> {
+  const isPrintEdition = input.status === 'print_edition' && (input.printSizes?.length ?? 0) > 0;
   const availability =
     input.status === 'sold'
       ? 'sold'
@@ -333,7 +335,7 @@ export function mapArtworkCreateToDb(input: ArtworkCreateInput): Record<string, 
     height_inches: input.heightInches > 0 ? input.heightInches : null,
     depth_inches: input.depthInches > 0 ? input.depthInches : null,
     year: input.year ?? null,
-    base_price_paise: nullableInrToPaise(input.basePriceINR),
+    base_price_paise: isPrintEdition ? null : nullableInrToPaise(input.basePriceINR),
     availability_status: availability,
     is_stretched_canvas: input.isStretchedCanvas,
     is_provisional: input.isProvisional ?? true,
@@ -354,9 +356,16 @@ export function mapArtworkPatchToDb(patch: ArtworkUpdateInput): Record<string, u
   if (patch.heightInches !== undefined) mapped.height_inches = patch.heightInches > 0 ? patch.heightInches : null;
   if (patch.depthInches !== undefined) mapped.depth_inches = patch.depthInches > 0 ? patch.depthInches : null;
   if (patch.year !== undefined) mapped.year = patch.year;
-  if (patch.basePriceINR !== undefined) mapped.base_price_paise = nullableInrToPaise(patch.basePriceINR);
-  if (patch.status !== undefined) {
-    mapped.availability_status = patch.status === 'sold' ? 'sold' : 'available';
+  if (patch.status === 'print_edition') {
+    mapped.availability_status = 'available';
+    mapped.base_price_paise = null;
+  } else {
+    if (patch.basePriceINR !== undefined) {
+      mapped.base_price_paise = nullableInrToPaise(patch.basePriceINR);
+    }
+    if (patch.status !== undefined) {
+      mapped.availability_status = patch.status === 'sold' ? 'sold' : 'available';
+    }
   }
   if (patch.isStretchedCanvas !== undefined) mapped.is_stretched_canvas = patch.isStretchedCanvas;
   if (patch.isProvisional !== undefined) mapped.is_provisional = patch.isProvisional;
@@ -419,7 +428,11 @@ export function mapFramePatchToDb(patch: FrameUpdateInput): Record<string, unkno
   return mapped;
 }
 
-export function mapSettingsRowToDomain(row: DbStudioSettingsRow): ArtistSettings {
+export function mapSettingsRowToDomain(
+  row: DbStudioSettingsRow,
+  resolvePublicUrl?: (path: string | null | undefined) => string
+): ArtistSettings {
+  const resolveUrl = resolvePublicUrl ?? ((path: string | null | undefined) => path ?? '');
   return {
     artistName: row.studio_name ?? row.artist_name,
     displayArtistName: row.display_artist_name,
@@ -430,7 +443,7 @@ export function mapSettingsRowToDomain(row: DbStudioSettingsRow): ArtistSettings
     artistPhilosophy: row.artist_philosophy,
     paintingTechniques: row.painting_techniques,
     exhibitionInfo: row.exhibition_info,
-    artistPortraitUrl: row.artist_portrait_path ?? '',
+    artistPortraitUrl: resolveUrl(row.artist_portrait_path),
     whatsappNumber: row.whatsapp_number ?? '',
     email: row.email ?? '',
     instagramUrl: row.instagram_url ?? '',
@@ -460,14 +473,19 @@ export function mapSettingsPatchToDb(patch: Partial<ArtistSettings>): Record<str
   return mapped;
 }
 
-export function mapJournalRowToDomain(row: DbJournalEntryRow): JournalEntry {
+export function mapJournalRowToDomain(
+  row: DbJournalEntryRow,
+  resolvePublicUrl?: (path: string | null | undefined) => string
+): JournalEntry {
+  const resolveUrl = resolvePublicUrl ?? ((path: string | null | undefined) => path ?? '');
+  const resolvedCover = row.cover_image_path ? resolveUrl(row.cover_image_path) : '';
   return {
     id: row.id,
     title: row.title,
     slug: row.slug,
     excerpt: row.excerpt,
     content: row.content,
-    coverImageUrl: row.cover_image_path ?? undefined,
+    coverImageUrl: resolvedCover || undefined,
     status: row.status,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

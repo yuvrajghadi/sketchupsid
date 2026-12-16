@@ -3,8 +3,10 @@ import { getStorageHealth } from '../services/storageService';
 import {
   getSupabaseClient,
   getSupabaseConfigStatus,
+  resetSupabaseClientCache,
   type SupabaseEnvInput,
 } from '../services/supabaseClient';
+import { createValidationError } from './errors';
 import type { BackendProviderHealth, ProviderKind, RepositoryProvider } from './interfaces';
 import {
   LocalCustomerRepository,
@@ -31,6 +33,39 @@ import {
   SupabaseSettingsRepository,
 } from './supabase/supabaseCoreRepositories';
 import { SupabaseStorageRepository } from './supabase/supabaseStorageRepository';
+
+export interface ProviderEnvInput extends SupabaseEnvInput {
+  VITE_DATA_PROVIDER?: string;
+}
+
+function readDataProviderEnv(envOverride?: ProviderEnvInput): string {
+  const metaEnv = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env ?? {};
+  return (envOverride?.VITE_DATA_PROVIDER ?? metaEnv.VITE_DATA_PROVIDER ?? '').trim().toLowerCase();
+}
+
+/**
+ * Resolves the configured repository provider strictly from VITE_DATA_PROVIDER.
+ * - Unset or empty defaults safely to 'local'.
+ * - 'local', 'supabase', and 'remote' are accepted.
+ * - Any unknown value fails loudly with a validation error instead of falling back silently.
+ */
+export function resolveConfiguredProviderKind(envOverride?: ProviderEnvInput): ProviderKind {
+  const configured = readDataProviderEnv(envOverride);
+  if (!configured || configured === 'local') {
+    return 'local';
+  }
+  if (configured === 'supabase' || configured === 'remote') {
+    return configured;
+  }
+  throw createValidationError(
+    `Invalid VITE_DATA_PROVIDER configuration: expected "local" or "supabase", received "${configured}".`
+  );
+}
+
+export function isSupabaseProviderConfigured(envOverride?: ProviderEnvInput): boolean {
+  const kind = resolveConfiguredProviderKind(envOverride);
+  return kind === 'supabase' || kind === 'remote';
+}
 
 export function createLocalRepositoryProvider(): RepositoryProvider {
   return {
@@ -69,8 +104,8 @@ export function createSupabaseRepositoryProvider(
     kind: 'supabase',
     artworks: new SupabaseArtworkRepository(resolvedClient, storageRepo),
     frames: new SupabaseFrameRepository(resolvedClient),
-    settings: new SupabaseSettingsRepository(resolvedClient),
-    journal: new SupabaseJournalRepository(resolvedClient),
+    settings: new SupabaseSettingsRepository(resolvedClient, storageRepo),
+    journal: new SupabaseJournalRepository(resolvedClient, storageRepo),
     inquiries: new SupabaseInquiryRepository(resolvedClient),
     inventory: new SupabaseInventoryRepository(resolvedClient),
     orders: new SupabaseOrderRepository(resolvedClient),
@@ -90,17 +125,24 @@ export function createSupabaseRepositoryProvider(
 
 let cachedLocalProvider: RepositoryProvider | null = null;
 let cachedSupabaseProvider: RepositoryProvider | null = null;
+let overrideProviderForTests: RepositoryProvider | null = null;
 
 /**
  * Resolves the active RepositoryProvider cleanly.
- * Keeps 'local' as default until remote staging configuration & UI migration are complete.
+ * Defaults to 'local' when VITE_DATA_PROVIDER is unset.
  * Never falls back silently from 'supabase' to 'localStorage'.
  */
 export function getRepositoryProvider(
-  kind: ProviderKind = 'local',
-  envOverride?: SupabaseEnvInput
+  kind?: ProviderKind,
+  envOverride?: ProviderEnvInput
 ): RepositoryProvider {
-  if (kind === 'supabase' || kind === 'remote') {
+  if (overrideProviderForTests && kind === undefined && envOverride === undefined) {
+    return overrideProviderForTests;
+  }
+
+  const resolvedKind = kind ?? resolveConfiguredProviderKind(envOverride);
+
+  if (resolvedKind === 'supabase' || resolvedKind === 'remote') {
     if (envOverride) {
       return createSupabaseRepositoryProvider(undefined, envOverride);
     }
@@ -110,13 +152,23 @@ export function getRepositoryProvider(
     return cachedSupabaseProvider;
   }
 
-  if (!cachedLocalProvider) {
-    cachedLocalProvider = createLocalRepositoryProvider();
+  if (resolvedKind === 'local') {
+    if (!cachedLocalProvider) {
+      cachedLocalProvider = createLocalRepositoryProvider();
+    }
+    return cachedLocalProvider;
   }
-  return cachedLocalProvider;
+
+  throw createValidationError(`Unsupported repository provider kind: "${String(resolvedKind)}".`);
+}
+
+export function setRepositoryProviderForTesting(provider: RepositoryProvider | null): void {
+  overrideProviderForTests = provider;
 }
 
 export function resetRepositoryProviderCache(): void {
   cachedLocalProvider = null;
   cachedSupabaseProvider = null;
+  overrideProviderForTests = null;
+  resetSupabaseClientCache();
 }

@@ -106,6 +106,7 @@ describe('Phase 4.4A (Unit / Mocked Edge Function): submit-inquiry HTTP Handler 
           }
         }
 
+        const artId = (params.p_artwork_id as string | null) ?? null;
         const bucket = String(params.p_rate_limit_key || params.p_phone_rate_limit_key || '');
         const phoneBucket = String(params.p_phone_rate_limit_key || '');
         const count = rateCounts.get(bucket) ?? 0;
@@ -113,13 +114,12 @@ describe('Phase 4.4A (Unit / Mocked Edge Function): submit-inquiry HTTP Handler 
         if (count >= max || (phoneBucket && pCount >= max)) {
           return { data: null, error: { code: 'P0001', message: 'RATE_LIMIT_EXCEEDED' } };
         }
-        if (bucket) rateCounts.set(bucket, count + 1);
-        if (phoneBucket && phoneBucket !== bucket) rateCounts.set(phoneBucket, pCount + 1);
-
-        const artId = (params.p_artwork_id as string | null) ?? null;
+        // Mirror real PostgreSQL transaction rollback when P0002 is raised (rateCounts stays unchanged)
         if (artId && opts?.archivedArtworkIds?.includes(artId)) {
           return { data: null, error: { code: 'P0002', message: 'ARTWORK_NOT_FOUND' } };
         }
+        if (bucket) rateCounts.set(bucket, count + 1);
+        if (phoneBucket && phoneBucket !== bucket) rateCounts.set(phoneBucket, pCount + 1);
 
         const rawPhone = String(params.p_phone ?? '');
         const digits = rawPhone.replace(/[^\d]/g, '');
@@ -181,14 +181,14 @@ describe('Phase 4.4A (Unit / Mocked Edge Function): submit-inquiry HTTP Handler 
     const forbiddenRes = await handleSubmitInquiryRequest(
       new Request('https://edge.local/submit-inquiry', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '203.0.113.10' },
         body: JSON.stringify({
           customerName: 'Aarav',
           phone: '+91 98200 12345',
           status: 'converted',
         }),
       }),
-      { createServiceClient: () => harness.serviceClient }
+      { createServiceClient: () => harness.serviceClient, allowedOrigin: 'https://sidsartverse.vercel.app' }
     );
     expect(forbiddenRes.status).toBe(400);
     expect(await forbiddenRes.json()).toMatchObject({ code: 'FORBIDDEN_FIELDS' });
@@ -197,14 +197,14 @@ describe('Phase 4.4A (Unit / Mocked Edge Function): submit-inquiry HTTP Handler 
     const badPhoneRes = await handleSubmitInquiryRequest(
       new Request('https://edge.local/submit-inquiry', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '203.0.113.10' },
         body: JSON.stringify({
           customerName: 'Aarav',
           phone: '+91 98200 12345 99999',
           artworkId: VALID_ARTWORK_UUID,
         }),
       }),
-      { createServiceClient: () => harness.serviceClient }
+      { createServiceClient: () => harness.serviceClient, allowedOrigin: 'https://sidsartverse.vercel.app' }
     );
     expect(badPhoneRes.status).toBe(400);
     expect(await badPhoneRes.json()).toMatchObject({ code: 'INVALID_PHONE' });
@@ -213,14 +213,14 @@ describe('Phase 4.4A (Unit / Mocked Edge Function): submit-inquiry HTTP Handler 
     const badUuidRes = await handleSubmitInquiryRequest(
       new Request('https://edge.local/submit-inquiry', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '203.0.113.10' },
         body: JSON.stringify({
           customerName: 'Aarav',
           phone: '+91 98200 12345',
           artworkId: 'invalid-slug-id',
         }),
       }),
-      { createServiceClient: () => harness.serviceClient }
+      { createServiceClient: () => harness.serviceClient, allowedOrigin: 'https://sidsartverse.vercel.app' }
     );
     expect(badUuidRes.status).toBe(400);
     expect(await badUuidRes.json()).toMatchObject({ code: 'INVALID_ARTWORK_ID' });
@@ -247,7 +247,7 @@ describe('Phase 4.4A (Unit / Mocked Edge Function): submit-inquiry HTTP Handler 
           idempotencyKey: 'idem-key-art-0001',
         }),
       }),
-      { createServiceClient: () => harness.serviceClient }
+      { createServiceClient: () => harness.serviceClient, allowedOrigin: 'https://sidsartverse.vercel.app' }
     );
     expect(artRes.status).toBe(201);
     const artJson = (await artRes.json()) as { id: string; inquiryNumber: string; deduplicated: boolean };
@@ -276,7 +276,7 @@ describe('Phase 4.4A (Unit / Mocked Edge Function): submit-inquiry HTTP Handler 
           idempotencyKey: 'idem-key-comm-0001',
         }),
       }),
-      { createServiceClient: () => harness.serviceClient }
+      { createServiceClient: () => harness.serviceClient, allowedOrigin: 'https://sidsartverse.vercel.app' }
     );
     expect(commRes.status).toBe(201);
     const commJson = (await commRes.json()) as { id: string };
@@ -307,6 +307,7 @@ describe('Phase 4.4A (Unit / Mocked Edge Function): submit-inquiry HTTP Handler 
 
     const first = await handleSubmitInquiryRequest(reqInit('idem-repeat-1'), {
       createServiceClient: () => harness.serviceClient,
+      allowedOrigin: 'https://sidsartverse.vercel.app',
     });
     expect(first.status).toBe(201);
     const firstBody = (await first.json()) as { id: string };
@@ -314,6 +315,7 @@ describe('Phase 4.4A (Unit / Mocked Edge Function): submit-inquiry HTTP Handler 
     // Replay same key -> 200 deduplicated: true, zero extra rate limit / customer row
     const replay = await handleSubmitInquiryRequest(reqInit('idem-repeat-1'), {
       createServiceClient: () => harness.serviceClient,
+      allowedOrigin: 'https://sidsartverse.vercel.app',
     });
     expect(replay.status).toBe(200);
     expect(await replay.json()).toMatchObject({ id: firstBody.id, deduplicated: true });
@@ -321,13 +323,15 @@ describe('Phase 4.4A (Unit / Mocked Edge Function): submit-inquiry HTTP Handler 
     // Archived artwork -> 404
     const archivedRes = await handleSubmitInquiryRequest(reqInit('idem-archived-1', archivedId), {
       createServiceClient: () => harness.serviceClient,
+      allowedOrigin: 'https://sidsartverse.vercel.app',
     });
     expect(archivedRes.status).toBe(404);
     expect(await archivedRes.json()).toMatchObject({ code: 'ARTWORK_NOT_FOUND' });
 
-    // 3rd unique request in max=2 window -> 429 RATE_LIMITED with Retry-After header
+    // 3rd request (after 1st created + 404 probe consumed limit in max=2 window) -> 429 RATE_LIMITED
     const rateLimited = await handleSubmitInquiryRequest(reqInit('idem-unique-3'), {
       createServiceClient: () => harness.serviceClient,
+      allowedOrigin: 'https://sidsartverse.vercel.app',
     });
     expect(rateLimited.status).toBe(429);
     expect(rateLimited.headers.get('Retry-After')).toBe('900');
@@ -904,5 +908,239 @@ describe('Phase 4.4A (UI Integration): Async InquiryModal, CommissionPage & Lead
     });
     expect(stored.status).toBe('converted');
     expect(stored.internalNotes).toBe('Payment link sent; crating scheduled.');
+  });
+
+  it('NEW-05: maps 413 PAYLOAD_TOO_LARGE safely and recovers from 409 conflict without accidental duplication on unchanged retries', async () => {
+    // 1. Repository maps HTTP 413 cleanly to typed PAYLOAD_TOO_LARGE without internal details
+    const mock413Client = {
+      functions: {
+        invoke: async () => ({
+          data: null,
+          error: {
+            name: 'FunctionsHttpError',
+            message: 'non-2xx',
+            context: new Response(
+              JSON.stringify({ error: 'Request payload exceeds maximum limit of 32768 bytes.', code: 'PAYLOAD_TOO_LARGE' }),
+              { status: 413, headers: { 'Content-Type': 'application/json' } }
+            ),
+          },
+        }),
+      },
+    } as unknown as SupabaseClient;
+
+    const repoProvider = createSupabaseRepositoryProvider(mock413Client);
+    await expect(
+      repoProvider.inquiries.create({
+        customerName: 'Sia',
+        phone: '+91 98200 11223',
+        email: '',
+        notes: 'Huge message',
+        inquiryType: 'general',
+        artworkId: '',
+        artworkTitle: 'Studio Inquiry',
+        artworkDimensions: '16" × 20"',
+        selectedFrameSKU: 'UNFRAMED',
+        selectedFrameName: 'None',
+        matboardWidth: 0,
+        matboardColor: 'None',
+        glazing: 'None',
+        priceBreakdown: createSampleBreakdown(0),
+        totalPriceINR: 0,
+      })
+    ).rejects.toMatchObject({ code: 'PAYLOAD_TOO_LARGE', status: 413 });
+
+    // 2. InquiryModal: 413 preserves form inputs; 409 rotates key ONLY after payload change (never on unchanged retry)
+    const keys: Array<{ key: string | undefined; notes: string }> = [];
+    const inquiryMock = {
+      kind: 'supabase' as const,
+      inquiries: {
+        create: vi.fn(async (input) => {
+          keys.push({ key: input.idempotencyKey, notes: input.notes });
+          if (keys.length === 1) {
+            throw new RepositoryError('PAYLOAD_TOO_LARGE', 'Your inquiry details exceed the maximum allowed size.', { status: 413 });
+          }
+          if (keys.length === 2 || keys.length === 3) {
+            throw new RepositoryError('CONFLICT', 'This inquiry reference key conflicts with a different submission payload.', { status: 409 });
+          }
+          return {
+            ...input,
+            id: 'inq-recovered',
+            inquiryNumber: 'INQ-RECOVERED-1',
+            createdAt: '2026-12-16T08:00:00Z',
+            status: 'new' as LeadStatus,
+          };
+        }),
+      },
+    } as unknown as ReturnType<typeof createSupabaseRepositoryProvider>;
+
+    vi.spyOn(repositoriesModule, 'getRepositoryProvider').mockReturnValue(inquiryMock);
+    const artwork = SEED_ARTWORKS[0];
+    const breakdown = calculateFramingQuotation({
+      artworkBasePriceINR: artwork.basePriceINR,
+      artWidthInches: artwork.widthInches,
+      artHeightInches: artwork.heightInches,
+      frame: null,
+      matboardWidthInches: 0,
+      glazingId: 'none',
+    });
+
+    await act(async () => {
+      root.render(
+        <InquiryModal
+          isOpen
+          onClose={() => {}}
+          artwork={artwork}
+          artWidthInches={artwork.widthInches}
+          artHeightInches={artwork.heightInches}
+          selectedFrame={null}
+          matboardWidth={0}
+          matboardColorLabel="None"
+          glazingLabel="None"
+          breakdown={breakdown}
+          whatsappNumber="+91 98765 43210"
+        />
+      );
+    });
+
+    const setVal = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    const setArea = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    const nameIn = container.querySelector('#inquiry-name') as HTMLInputElement;
+    const phoneIn = container.querySelector('#inquiry-phone') as HTMLInputElement;
+    const notesIn = container.querySelector('#inquiry-notes') as HTMLTextAreaElement;
+    const form = container.querySelector('form')!;
+
+    await act(async () => {
+      setVal.call(nameIn, 'Rhea');
+      nameIn.dispatchEvent(new Event('input', { bubbles: true }));
+      setVal.call(phoneIn, '+91 98200 10101');
+      phoneIn.dispatchEvent(new Event('input', { bubbles: true }));
+      setArea.call(notesIn, 'Initial note v1');
+      notesIn.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    // Submit 1 -> 413 preserves note & keeps key
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('exceed');
+    expect((container.querySelector('#inquiry-notes') as HTMLTextAreaElement).value).toBe('Initial note v1');
+
+    // Submit 2 -> genuine 409 Conflict (reuses exact same key as Submit 1)
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(keys[1].key).toBe(keys[0].key);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('conflicts');
+
+    // Submit 3 -> unchanged payload retry AFTER 409 MUST still reuse the same key (no accidental duplication!)
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(keys[2].key).toBe(keys[1].key);
+
+    // Submit 4 -> user changes payload after 409 conflict -> rotates to a fresh key & succeeds!
+    await act(async () => {
+      setArea.call(notesIn, 'Updated fresh inquiry note v2');
+      notesIn.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(keys[3].key).toBeTruthy();
+    expect(keys[3].key).not.toBe(keys[2].key);
+    expect(container.textContent).toContain('INQ-RECOVERED-1');
+  });
+
+  it('NEW-05: CommissionPage preserves form on 413 and rotates idempotencyKey ONLY on payload edit after 409 conflict', async () => {
+    const commKeys: Array<{ key: string | undefined; notes: string }> = [];
+    vi.spyOn(repositoriesModule, 'getRepositoryProvider').mockReturnValue({
+      kind: 'supabase',
+      settings: {
+        getSettings: async () => ({
+          artistName: "Sid's Artverse",
+          displayArtistName: 'Siddhesh Gaonkar',
+          studioTitle: 'Contemporary Realism',
+          tagline: 'Art',
+          heroHeadline: 'Hero',
+          artistBiography: 'Bio',
+          artistPhilosophy: 'Phil',
+          paintingTechniques: 'Tech',
+          exhibitionInfo: 'Exh',
+          artistPortraitUrl: '/artist.jpg',
+          whatsappNumber: '+91 98765 43210',
+          email: '',
+          instagramUrl: '',
+          location: 'Virar',
+        }),
+      },
+      artworks: { getAll: async () => SEED_ARTWORKS },
+      inquiries: {
+        create: vi.fn(async (input) => {
+          commKeys.push({ key: input.idempotencyKey, notes: input.notes });
+          if (commKeys.length === 1) {
+            throw new RepositoryError('PAYLOAD_TOO_LARGE', 'Brief exceeds maximum size.', { status: 413 });
+          }
+          if (commKeys.length === 2 || commKeys.length === 3) {
+            throw new RepositoryError('CONFLICT', 'Idempotency conflict on commission retry.', { status: 409 });
+          }
+          return {
+            ...input,
+            id: 'comm-recovered',
+            inquiryNumber: 'INQ-COMM-REC-1',
+            createdAt: '2026-12-16T08:10:00Z',
+            status: 'new' as LeadStatus,
+          };
+        }),
+      },
+    } as unknown as ReturnType<typeof createSupabaseRepositoryProvider>);
+
+    await act(async () => {
+      root.render(<CommissionPage />);
+    });
+
+    const inputs = container.querySelectorAll('input');
+    const nameInput = inputs[0] as HTMLInputElement;
+    const phoneInput = inputs[1] as HTMLInputElement;
+    const notesArea = container.querySelector('textarea') as HTMLTextAreaElement;
+    const setVal = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    const setArea = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+
+    await act(async () => {
+      setVal.call(nameInput, 'Devika Rao');
+      nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setVal.call(phoneInput, '+91 98333 44556');
+      phoneInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setArea.call(notesArea, 'Sunset charcoal v1');
+      notesArea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const form = container.querySelector('form')!;
+    // 1 -> 413 preserves brief
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('exceeds');
+    expect((container.querySelector('textarea') as HTMLTextAreaElement).value).toBe('Sunset charcoal v1');
+
+    // 2 -> 409 keeps key; 3 (unchanged retry) -> keeps same key; 4 (edited notes) -> new key & succeeds
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(commKeys[1].key).toBe(commKeys[0].key);
+    expect(commKeys[2].key).toBe(commKeys[1].key);
+
+    await act(async () => {
+      setArea.call(notesArea, 'Sunset charcoal v2 edited');
+      notesArea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(commKeys[3].key).toBeTruthy();
+    expect(commKeys[3].key).not.toBe(commKeys[2].key);
+    expect(container.textContent).toContain('INQ-COMM-REC-1');
   });
 });

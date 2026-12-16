@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -12,8 +12,9 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { artworkService } from '../services/artworkService';
-import { frameService } from '../services/frameService';
+import { getRepositoryProvider } from '../repositories';
+import type { Artwork } from '../types/artwork';
+import type { FrameMolding } from '../types/framing';
 import { useArtistSettings } from '../hooks/useArtistSettings';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import type { GlazingOptionId, MatboardColorId, MatboardWidthInches } from '../types/framing';
@@ -53,9 +54,49 @@ export function ArtworkDetailPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { settings } = useArtistSettings();
 
-  const artwork = useMemo(() => (slug ? artworkService.getBySlug(slug) : null), [slug]);
-  const allArtworks = useMemo(() => artworkService.list(), []);
-  const frames = useMemo(() => frameService.list(), []);
+  const [artwork, setArtwork] = useState<Artwork | null>(null);
+  const [allArtworks, setAllArtworks] = useState<Artwork[]>([]);
+  const [frames, setFrames] = useState<FrameMolding[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const requestIdRef = useRef(0);
+
+  const loadArtworkData = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const provider = getRepositoryProvider();
+      const [fetchedArtwork, fetchedArtworks, fetchedFrames] = await Promise.all([
+        slug ? provider.artworks.getBySlug(slug) : Promise.resolve(null),
+        provider.artworks.getAll(),
+        provider.frames.getAll(),
+      ]);
+      if (requestId !== requestIdRef.current) return;
+      setArtwork(fetchedArtwork ?? null);
+      setAllArtworks(fetchedArtworks);
+      setFrames(fetchedFrames);
+    } catch (err) {
+      if (requestId !== requestIdRef.current) return;
+      const msg =
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Unable to load artwork details.';
+      setError(msg);
+      setArtwork(null);
+    } finally {
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+      }
+    }
+  }, [slug]);
+
+  useEffect(() => {
+    void loadArtworkData();
+    return () => {
+      requestIdRef.current += 1;
+    };
+  }, [loadArtworkData]);
 
   const { prevArtwork, nextArtwork, currentPosition, relatedArtworks } = useMemo(() => {
     if (!artwork) {
@@ -262,6 +303,46 @@ export function ArtworkDetailPage() {
     ogImage: artwork?.imageUrl,
     jsonLd,
   });
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-3xl px-5 py-24 text-center">
+        <p className="font-mono text-xs tracking-[0.2em] text-[#171717]/70 uppercase">
+          Loading Artwork…
+        </p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="mx-auto max-w-3xl px-5 py-24 text-center" role="alert">
+        <p className="font-mono text-[10px] tracking-[0.24em] text-[#B94E35] uppercase">
+          Unable to Load Work
+        </p>
+        <h1 className="font-serif mt-2 text-3xl font-light text-[#171717]">
+          Studio Archive Temporarily Unavailable
+        </h1>
+        <p className="mt-3 text-sm text-[#171717]/75">{error}</p>
+        <div className="mt-8 flex flex-wrap justify-center gap-4">
+          <button
+            type="button"
+            onClick={() => void loadArtworkData()}
+            className="border border-[#171717] bg-[#171717] px-6 py-3 font-mono text-[11px] tracking-[0.2em] text-[#F4EBDD] uppercase hover:bg-[#B94E35] hover:border-[#B94E35]"
+          >
+            Retry
+          </button>
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2 border-b-2 border-[#B94E35] px-2 py-2 font-mono text-[11px] tracking-[0.2em] uppercase"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Return to Gallery
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   if (!artwork) {
     return (

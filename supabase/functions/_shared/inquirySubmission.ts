@@ -1,15 +1,18 @@
 // ============================================================================
 // Sid's Artverse — Shared Public Inquiry Validation & Transactional Submission
 // Web-standard TypeScript (compatible with Deno Edge Runtime & Vitest).
-// Hardened in Phase 4.4C against spoofed proxy headers, idempotency conflicts,
-// invalid-probe rate-limit evasion, and unbounded payloads.
+// Hardened in Phase 4.4E:
+//   - Only trusts Cloudflare `cf-connecting-ip` on managed Supabase Cloud
+//     (removes spoofable `x-real-ip` fallback & ignores `x-forwarded-for`).
+//   - RFC-accurate IPv4 & IPv6 parser/normalizer (rejects `:::`, supports IPv4-mapped IPv6).
+//   - Secondary phone bucket is bound to trusted IP bucket & applied ONLY after
+//     validation succeeds (eliminates unauthenticated victim phone griefing).
+//   - `P0002 ARTWORK_NOT_FOUND` commits rate-limit charge outside rolled-back RPC.
 // ============================================================================
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const IDEMPOTENCY_REGEX = /^[A-Za-z0-9._:-]{8,128}$/;
-const IPV4_REGEX = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
-const IPV6_REGEX = /^[0-9a-fA-F:]{2,45}$/;
 
 export const MAX_INQUIRY_REQUEST_BYTES = 32 * 1024; // 32 KiB
 export const DEFAULT_INQUIRY_RATE_LIMIT_MAX = 5;
@@ -388,11 +391,76 @@ export function validatePublicInquiryPayload(raw: unknown): ValidatedPublicInqui
   };
 }
 
-function isValidIpLiteral(candidate: string | null | undefined): candidate is string {
-  if (!candidate) return false;
+function parseIpv4Octets(raw: string): number[] | null {
+  const parts = raw.split('.');
+  if (parts.length !== 4) return null;
+  const octets: number[] = [];
+  for (const part of parts) {
+    if (!/^(0|[1-9]\d{0,2})$/.test(part)) return null;
+    const n = Number(part);
+    if (!Number.isInteger(n) || n < 0 || n > 255) return null;
+    octets.push(n);
+  }
+  return octets;
+}
+
+/**
+ * Strictly validates and canonicalizes IPv4 and IPv6 literals (including valid
+ * IPv4-mapped IPv6 addresses like `::ffff:192.0.2.1`) per RFC 4291.
+ * Rejects malformed forms (`:::`, double `::`, >8 hextets, zones, whitespace).
+ */
+export function parseAndNormalizeIpLiteral(candidate: string | null | undefined): string | null {
+  if (!candidate) return null;
   const trimmed = candidate.trim();
-  if (!trimmed || trimmed.includes(',') || trimmed.includes(' ')) return false;
-  return IPV4_REGEX.test(trimmed) || (trimmed.includes(':') && IPV6_REGEX.test(trimmed));
+  if (!trimmed || trimmed.length > 45 || /[\s,%]/.test(trimmed)) return null;
+
+  // 1. Plain IPv4
+  if (!trimmed.includes(':')) {
+    const octets = parseIpv4Octets(trimmed);
+    return octets ? octets.join('.') : null;
+  }
+
+  // 2. IPv6 (with optional `::` compression and optional trailing IPv4 32-bit suffix)
+  if (trimmed.includes(':::')) return null;
+  const doubleColonParts = trimmed.split('::');
+  if (doubleColonParts.length > 2) return null;
+
+  const parseSegment = (segment: string, isTail: boolean): number[] | null => {
+    if (segment === '') return [];
+    if (segment.startsWith(':') || segment.endsWith(':')) return null;
+    const tokens = segment.split(':');
+    const out: number[] = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      const tok = tokens[i];
+      if (!tok) return null;
+      if (tok.includes('.')) {
+        if (!isTail || i !== tokens.length - 1) return null;
+        const v4 = parseIpv4Octets(tok);
+        if (!v4) return null;
+        out.push((v4[0] << 8) | v4[1], (v4[2] << 8) | v4[3]);
+      } else {
+        if (!/^[0-9a-fA-F]{1,4}$/.test(tok)) return null;
+        out.push(Number.parseInt(tok, 16));
+      }
+    }
+    return out;
+  };
+
+  let hextets: number[];
+  if (doubleColonParts.length === 2) {
+    const left = parseSegment(doubleColonParts[0], false);
+    const right = parseSegment(doubleColonParts[1], true);
+    if (!left || !right) return null;
+    const missing = 8 - (left.length + right.length);
+    if (missing < 1) return null;
+    hextets = [...left, ...new Array<number>(missing).fill(0), ...right];
+  } else {
+    const all = parseSegment(trimmed, true);
+    if (!all || all.length !== 8) return null;
+    hextets = all;
+  }
+
+  return hextets.map((h) => h.toString(16).padStart(4, '0')).join(':');
 }
 
 async function sha256Prefixed(prefix: string, rawValue: string): Promise<string> {
@@ -405,27 +473,38 @@ async function sha256Prefixed(prefix: string, rawValue: string): Promise<string>
 }
 
 /**
- * Extracts a trusted client IP ONLY from edge-sanitized headers set by Supabase's
- * Cloudflare/API Gateway layer (`cf-connecting-ip`, falling back to `x-real-ip`).
- * Never trusts client-spoofable `x-forwarded-for` lists.
- * Returns null when no trusted proxy IP header is present.
+ * Extracts a trusted client IP ONLY from `cf-connecting-ip`, which Cloudflare
+ * overwrites on every edge request to managed Supabase Edge Functions.
+ * Never trusts client-spoofable `x-forwarded-for` or unverified `x-real-ip`.
+ * Returns null when absent outside recognized development mode (caller fails closed).
  */
-export async function deriveRateLimitBucketKey(req: Request): Promise<string | null> {
-  const cfIp = req.headers.get('cf-connecting-ip');
-  if (isValidIpLiteral(cfIp)) {
-    return sha256Prefixed('ip', `inquiry-ip-v2:${cfIp.trim().toLowerCase()}`);
+export async function deriveRateLimitBucketKey(
+  req: Request,
+  options?: { isDevelopment?: boolean }
+): Promise<string | null> {
+  const normalizedIp = parseAndNormalizeIpLiteral(req.headers.get('cf-connecting-ip'));
+  if (normalizedIp) {
+    return sha256Prefixed('ip', `inquiry-ip-v2:${normalizedIp}`);
   }
-  const realIp = req.headers.get('x-real-ip');
-  if (isValidIpLiteral(realIp)) {
-    return sha256Prefixed('ip', `inquiry-ip-v2:${realIp.trim().toLowerCase()}`);
+  if (options?.isDevelopment === true) {
+    return sha256Prefixed('ip', 'inquiry-ip-v2:dev-local');
   }
   return null;
 }
 
-export async function derivePhoneRateLimitBucketKey(rawPhone: string): Promise<string | null> {
+/**
+ * Derives the secondary normalized-phone rate-limit bucket strictly bound to
+ * the caller's verified `ip:...` bucket so an attacker cannot lock out a victim's
+ * phone number across unrelated networks or IPs.
+ */
+export async function derivePhoneRateLimitBucketKey(
+  rawPhone: string,
+  ipRateLimitKey: string | null
+): Promise<string | null> {
+  if (!ipRateLimitKey) return null;
   const digits = rawPhone.replace(/[^\d]/g, '');
   if (digits.length < 7 || digits.length > 15) return null;
-  return sha256Prefixed('phone', `inquiry-phone-v2:${digits}`);
+  return sha256Prefixed('ip-phone', `inquiry-ip-phone-v1:${ipRateLimitKey}:${digits}`);
 }
 
 export async function chargeInquiryRateLimit(
@@ -455,14 +534,6 @@ export async function chargeInquiryRateLimit(
   }
 }
 
-function tryExtractPhoneFromRaw(rawPayload: unknown): string | null {
-  if (rawPayload && typeof rawPayload === 'object' && !Array.isArray(rawPayload)) {
-    const rawPhone = (rawPayload as Record<string, unknown>).phone;
-    if (typeof rawPhone === 'string') return rawPhone;
-  }
-  return null;
-}
-
 export async function submitPublicInquiryWorkflow(
   deps: {
     serviceClient: PublicInquiryRpcClient;
@@ -482,18 +553,20 @@ export async function submitPublicInquiryWorkflow(
   try {
     validated = validatePublicInquiryPayload(rawPayload);
   } catch (err) {
-    const rawPhone = tryExtractPhoneFromRaw(rawPayload);
-    const phoneBucket = rawPhone ? await derivePhoneRateLimitBucketKey(rawPhone) : null;
+    // Charge ONLY IP bucket on invalid payloads — never touch any phone bucket before validation passes (NEW-03)
     await chargeInquiryRateLimit(deps.serviceClient, {
       ipRateLimitKey: deps.rateLimitKey,
-      phoneRateLimitKey: phoneBucket,
+      phoneRateLimitKey: null,
       rateLimitMax,
       rateLimitWindowSeconds,
     });
     throw err;
   }
 
-  const phoneRateLimitKey = await derivePhoneRateLimitBucketKey(validated.phone);
+  const phoneRateLimitKey = await derivePhoneRateLimitBucketKey(
+    validated.phone,
+    deps.rateLimitKey
+  );
 
   const { data, error } = await deps.serviceClient.rpc('submit_public_inquiry', {
     p_customer_name: validated.customerName,
@@ -545,16 +618,28 @@ export async function submitPublicInquiryWorkflow(
       );
     }
     if (error.code === 'P0002' || msg.includes('ARTWORK_NOT_FOUND')) {
+      // Because P0002 rolls back submit_public_inquiry's internal write, commit rate limit independently (NEW-01)
+      await chargeInquiryRateLimit(deps.serviceClient, {
+        ipRateLimitKey: deps.rateLimitKey,
+        phoneRateLimitKey: null,
+        rateLimitMax,
+        rateLimitWindowSeconds,
+      });
       throw new InquirySubmissionError(
         'ARTWORK_NOT_FOUND',
         'Referenced artwork is no longer available.',
         404
       );
     }
-    if (error.code === '23514' || error.code === '22P02') {
+    if (
+      error.code === '23514' ||
+      error.code === '22P02' ||
+      error.code === '23502' ||
+      error.code === '22003'
+    ) {
       await chargeInquiryRateLimit(deps.serviceClient, {
         ipRateLimitKey: deps.rateLimitKey,
-        phoneRateLimitKey,
+        phoneRateLimitKey: null,
         rateLimitMax,
         rateLimitWindowSeconds,
       });

@@ -1,19 +1,22 @@
-import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Eye,
   EyeOff,
   FileText,
   Pencil,
   Plus,
+  RefreshCw,
   Send,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import type { JournalCreateInput, JournalEntry, JournalStatus } from '../../types/journal';
-import { journalService } from '../../services/journalService';
-import { getStorageHealth } from '../../services/storageService';
-import { processUploadedArtworkImage } from '../../utils/imageUtils';
+import { getRepositoryProvider } from '../../repositories';
+import {
+  encodeImageFileToSingleWebp,
+  processUploadedArtworkImage,
+} from '../../utils/imageUtils';
 
 interface JournalFormState {
   title: string;
@@ -47,21 +50,65 @@ function formatJournalDate(iso?: string): string {
 }
 
 export function JournalManager() {
-  const [entries, setEntries] = useState<JournalEntry[]>(() => journalService.list());
+  const [entries, setEntries] = useState<JournalEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingInitialCoverUrl, setEditingInitialCoverUrl] = useState<string>('');
+  const [pendingCoverFile, setPendingCoverFile] = useState<File | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
   const [form, setForm] = useState<JournalFormState>(EMPTY_JOURNAL_FORM);
   const [uploadError, setUploadError] = useState('');
   const [uploadMeta, setUploadMeta] = useState('');
-  const [storageWarning, setStorageWarning] = useState<string | null>(
-    () => getStorageHealth().quotaWarning
-  );
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
+  const requestIdRef = useRef(0);
+  const objectPreviewUrlRef = useRef<string | null>(null);
 
-  const reload = () => {
-    setEntries(journalService.list());
-    setStorageWarning(getStorageHealth().quotaWarning);
-  };
+  const clearPendingObjectUrl = useCallback(() => {
+    if (objectPreviewUrlRef.current && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(objectPreviewUrlRef.current);
+      objectPreviewUrlRef.current = null;
+    }
+  }, []);
+
+  const reload = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const provider = getRepositoryProvider();
+      const [items, health] = await Promise.all([
+        provider.journal.getAll(),
+        provider.getHealth(),
+      ]);
+      if (requestId !== requestIdRef.current) return;
+      setEntries(items);
+      setStorageWarning(health.quotaWarning);
+    } catch (err) {
+      if (requestId !== requestIdRef.current) return;
+      setLoadError(
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Failed to load journal entries.'
+      );
+    } finally {
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+    return () => {
+      requestIdRef.current += 1;
+      clearPendingObjectUrl();
+    };
+  }, [clearPendingObjectUrl, reload]);
 
   const counts = useMemo(() => {
     const published = entries.filter((e) => e.status === 'published').length;
@@ -69,16 +116,23 @@ export function JournalManager() {
   }, [entries]);
 
   const openCreate = () => {
+    clearPendingObjectUrl();
     setEditingId(null);
+    setEditingInitialCoverUrl('');
+    setPendingCoverFile(null);
     setForm(EMPTY_JOURNAL_FORM);
     setPreviewMode(false);
     setUploadError('');
     setUploadMeta('');
+    setActionError(null);
     setFormOpen(true);
   };
 
   const openEdit = (entry: JournalEntry) => {
+    clearPendingObjectUrl();
     setEditingId(entry.id);
+    setEditingInitialCoverUrl(entry.coverImageUrl ?? '');
+    setPendingCoverFile(null);
     setForm({
       title: entry.title,
       slug: entry.slug,
@@ -91,6 +145,7 @@ export function JournalManager() {
     setPreviewMode(false);
     setUploadError('');
     setUploadMeta('');
+    setActionError(null);
     setFormOpen(true);
   };
 
@@ -99,6 +154,31 @@ export function JournalManager() {
     if (!file) return;
     setUploadError('');
     setUploadMeta('');
+
+    const provider = getRepositoryProvider();
+    if (provider.kind !== 'local' && provider.storage) {
+      if (file.type && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type.toLowerCase())) {
+        setUploadError('Unsupported file type. Only JPEG, PNG, and WebP images are permitted.');
+        return;
+      }
+      if (file.size > 15 * 1024 * 1024) {
+        setUploadError('Cover image file exceeds the 15 MiB limit.');
+        return;
+      }
+      clearPendingObjectUrl();
+      setPendingCoverFile(file);
+      const kb = Math.max(1, Math.round(file.size / 1024));
+      if (typeof URL.createObjectURL === 'function') {
+        const objectUrl = URL.createObjectURL(file);
+        objectPreviewUrlRef.current = objectUrl;
+        setForm((prev) => ({ ...prev, coverImageUrl: objectUrl }));
+      }
+      setUploadMeta(
+        `Ready for Supabase editorial WebP upload (${file.name}, ~${kb} KB). Encoded to WebP on save.`
+      );
+      return;
+    }
+
     try {
       const processed = await processUploadedArtworkImage(file, 1400);
       setForm((prev) => ({ ...prev, coverImageUrl: processed.dataUrl }));
@@ -115,51 +195,148 @@ export function JournalManager() {
     }
   };
 
-  const persistEntry = (targetStatus: JournalStatus) => {
-    if (!form.title.trim() || !form.excerpt.trim() || !form.content.trim()) return;
-    const tags = form.tagsInput
-      .split(',')
-      .map((t) => t.trim())
-      .filter(Boolean);
-
-    const payload: JournalCreateInput = {
-      title: form.title.trim(),
-      slug: form.slug.trim(),
-      excerpt: form.excerpt.trim(),
-      content: form.content.trim(),
-      coverImageUrl: form.coverImageUrl.trim() || undefined,
-      status: targetStatus,
-      tags,
-    };
-
-    if (editingId) {
-      journalService.update(editingId, payload);
-    } else {
-      journalService.create(payload);
+  const persistEntry = async (targetStatus: JournalStatus) => {
+    if (isSaving) return;
+    if (!form.title.trim() || !form.excerpt.trim() || !form.content.trim()) {
+      setActionError('Title, summary excerpt, and article content are required.');
+      return;
     }
-    reload();
-    setFormOpen(false);
-    setPreviewMode(false);
+
+    setIsSaving(true);
+    setActionError(null);
+    setUploadError('');
+
+    try {
+      const provider = getRepositoryProvider();
+      const isRemoteStorageMode = provider.kind !== 'local' && Boolean(provider.storage);
+
+      // Encode editorial WebP derivative BEFORE creating DB row so encoding failure prevents partial rows
+      const preparedCover =
+        pendingCoverFile && isRemoteStorageMode
+          ? await encodeImageFileToSingleWebp(pendingCoverFile, 1400)
+          : null;
+
+      const tags = form.tagsInput
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean);
+
+      const trimmedCover = form.coverImageUrl.trim();
+      let safeCoverUrl: string | undefined = trimmedCover || undefined;
+      if (provider.kind !== 'local') {
+        if (pendingCoverFile || trimmedCover.startsWith('blob:') || trimmedCover.startsWith('data:')) {
+          safeCoverUrl = undefined;
+        } else if (editingId && trimmedCover === editingInitialCoverUrl.trim()) {
+          safeCoverUrl = undefined;
+        }
+      }
+
+      const payload: JournalCreateInput = {
+        title: form.title.trim(),
+        slug: form.slug.trim(),
+        excerpt: form.excerpt.trim(),
+        content: form.content.trim(),
+        ...(safeCoverUrl !== undefined
+          ? { coverImageUrl: safeCoverUrl }
+          : editingId && !pendingCoverFile && trimmedCover === ''
+            ? { coverImageUrl: '' }
+            : {}),
+        status: targetStatus,
+        tags,
+      };
+
+      const saved = editingId
+        ? await provider.journal.update(editingId, payload)
+        : await provider.journal.create(payload);
+
+      if (pendingCoverFile && preparedCover && provider.storage) {
+        try {
+          const uploaded = await provider.storage.uploadEditorialMedia({
+            scope: 'journal',
+            entryId: saved.id,
+            webpBlob: preparedCover.webpBlob,
+          });
+          await provider.journal.update(saved.id, { coverImageUrl: uploaded.publicPath });
+        } catch (uploadErr) {
+          if (!editingId) {
+            let rolledBack = false;
+            try {
+              rolledBack = await provider.journal.delete(saved.id);
+            } catch {
+              rolledBack = false;
+            }
+            if (!rolledBack) {
+              setEditingId(saved.id);
+              await reload();
+            }
+          } else {
+            await reload();
+          }
+          throw uploadErr;
+        }
+      }
+
+      clearPendingObjectUrl();
+      setPendingCoverFile(null);
+      await reload();
+      setFormOpen(false);
+      setPreviewMode(false);
+    } catch (err) {
+      setActionError(
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Failed to save journal entry.'
+      );
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    persistEntry(form.status);
+    void persistEntry(form.status);
   };
 
-  const handleTogglePublish = (entry: JournalEntry) => {
-    if (entry.status === 'published') {
-      journalService.unpublish(entry.id);
-    } else {
-      journalService.publish(entry.id);
+  const handleTogglePublish = async (entry: JournalEntry) => {
+    if (isSaving) return;
+    setIsSaving(true);
+    setActionError(null);
+    try {
+      const provider = getRepositoryProvider();
+      if (entry.status === 'published') {
+        await provider.journal.unpublish(entry.id);
+      } else {
+        await provider.journal.publish(entry.id);
+      }
+      await reload();
+    } catch (err) {
+      setActionError(
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Failed to update journal publish state.'
+      );
+    } finally {
+      setIsSaving(false);
     }
-    reload();
   };
 
-  const handleDelete = (entry: JournalEntry) => {
-    if (window.confirm(`Remove journal entry "${entry.title}"?`)) {
-      journalService.remove(entry.id);
-      reload();
+  const handleDelete = async (entry: JournalEntry) => {
+    if (isSaving) return;
+    if (!window.confirm(`Remove journal entry "${entry.title}"?`)) return;
+    setIsSaving(true);
+    setActionError(null);
+    try {
+      const provider = getRepositoryProvider();
+      await provider.journal.delete(entry.id);
+      await reload();
+    } catch (err) {
+      setActionError(
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Failed to remove journal entry.'
+      );
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -193,6 +370,31 @@ export function JournalManager() {
       {storageWarning && (
         <div className="border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-800">
           {storageWarning}
+        </div>
+      )}
+
+      {actionError && (
+        <div className="border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-800" role="alert">
+          {actionError}
+        </div>
+      )}
+
+      {loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-800" role="alert">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void reload()}
+            className="inline-flex items-center gap-1 border border-red-400 px-3 py-1 font-mono text-[11px] uppercase"
+          >
+            <RefreshCw className="h-3 w-3" /> Retry
+          </button>
+        </div>
+      )}
+
+      {loading && entries.length === 0 && (
+        <div className="border border-[#E7E3DC] bg-white px-4 py-8 text-center font-mono text-xs text-[#77716A] uppercase">
+          Loading Journal Entries…
         </div>
       )}
 
@@ -372,6 +574,8 @@ export function JournalManager() {
                     <button
                       type="button"
                       onClick={() => {
+                        clearPendingObjectUrl();
+                        setPendingCoverFile(null);
                         setForm((p) => ({ ...p, coverImageUrl: '' }));
                         setUploadMeta('');
                       }}
@@ -401,25 +605,28 @@ export function JournalManager() {
           <div className="flex flex-wrap justify-end gap-3 border-t border-[#E7E3DC] pt-4">
             <button
               type="button"
+              disabled={isSaving}
               onClick={() => setFormOpen(false)}
-              className="border border-[#E7E3DC] px-4 py-2 text-xs uppercase"
+              className="border border-[#E7E3DC] px-4 py-2 text-xs uppercase disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="button"
-              onClick={() => persistEntry('draft')}
-              className="border border-[#18181B] bg-white px-4 py-2 text-xs font-medium tracking-[0.12em] text-[#18181B] uppercase hover:bg-[#FAF9F6]"
+              disabled={isSaving}
+              onClick={() => void persistEntry('draft')}
+              className="border border-[#18181B] bg-white px-4 py-2 text-xs font-medium tracking-[0.12em] text-[#18181B] uppercase hover:bg-[#FAF9F6] disabled:opacity-50"
             >
-              Save as Draft
+              {isSaving ? 'Saving…' : 'Save as Draft'}
             </button>
             <button
               type="button"
-              onClick={() => persistEntry('published')}
-              className="inline-flex items-center gap-1.5 bg-[#18181B] px-5 py-2 text-xs font-medium tracking-[0.14em] text-[#FAF9F6] uppercase hover:bg-[#B08D57]"
+              disabled={isSaving}
+              onClick={() => void persistEntry('published')}
+              className="inline-flex items-center gap-1.5 bg-[#18181B] px-5 py-2 text-xs font-medium tracking-[0.14em] text-[#FAF9F6] uppercase hover:bg-[#B08D57] disabled:opacity-50"
             >
               <Send className="h-3.5 w-3.5" />
-              Publish Entry
+              {isSaving ? 'Saving…' : 'Publish Entry'}
             </button>
           </div>
         </form>

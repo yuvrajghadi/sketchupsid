@@ -43,3 +43,15 @@ max_enrolled_factors = 10
 [auth.mfa.totp]
 enroll_enabled = true
 verify_enabled = true
+
+# Explicit Edge Function gateway JWT policies:
+# - Public inquiry submissions allow anonymous visitors and validate server-side via rate limiting + IP checks.
+# - Privileged admin media and signed-URL endpoints require gateway JWT verification AND DB artist-admin authorization.
+[functions.submit-inquiry]
+verify_jwt = false
+
+[functions.admin-artwork-media]
+verify_jwt = true
+
+[functions.admin-original-signed-url]
+verify_jwt = true

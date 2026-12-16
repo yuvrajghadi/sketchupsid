@@ -1,12 +1,12 @@
-import { useState, type FormEvent } from 'react';
-import { Pencil, Plus, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import type {
   FrameCreateInput,
   FrameMolding,
   FrameStyle,
   GrainPattern,
 } from '../../types/framing';
-import { frameService } from '../../services/frameService';
+import { getRepositoryProvider } from '../../repositories';
 import { formatINR } from '../../utils/formatCurrency';
 
 const FRAME_STYLES: FrameStyle[] = [
@@ -43,42 +43,108 @@ const EMPTY_FRAME: FrameCreateInput = {
 };
 
 export function FrameManager() {
-  const [frames, setFrames] = useState<FrameMolding[]>(() => frameService.list());
+  const [frames, setFrames] = useState<FrameMolding[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState<FrameCreateInput>(EMPTY_FRAME);
+  const requestIdRef = useRef(0);
 
-  const reload = () => setFrames(frameService.list());
+  const reload = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const provider = getRepositoryProvider();
+      const items = await provider.frames.getAll();
+      if (requestId !== requestIdRef.current) return;
+      setFrames(items);
+    } catch (err) {
+      if (requestId !== requestIdRef.current) return;
+      setLoadError(
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Failed to load frame mouldings.'
+      );
+    } finally {
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+    return () => {
+      requestIdRef.current += 1;
+    };
+  }, [reload]);
 
   const openCreate = () => {
     setEditingId(null);
     setForm(EMPTY_FRAME);
+    setActionError(null);
     setFormOpen(true);
   };
 
   const openEdit = (frame: FrameMolding) => {
     setEditingId(frame.id);
     setForm({ ...frame });
+    setActionError(null);
     setFormOpen(true);
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!form.name.trim() || !form.sku.trim()) return;
-
-    if (editingId) {
-      frameService.update(editingId, form);
-    } else {
-      frameService.create(form);
+    if (isSaving) return;
+    if (!form.name.trim() || !form.sku.trim()) {
+      setActionError('Frame name and SKU are required.');
+      return;
     }
-    reload();
-    setFormOpen(false);
+
+    setIsSaving(true);
+    setActionError(null);
+    try {
+      const provider = getRepositoryProvider();
+      if (editingId) {
+        await provider.frames.update(editingId, form);
+      } else {
+        await provider.frames.create(form);
+      }
+      await reload();
+      setFormOpen(false);
+    } catch (err) {
+      setActionError(
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Failed to save frame moulding.'
+      );
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const handleDelete = (id: string, name: string) => {
-    if (window.confirm(`Delete frame moulding "${name}"?`)) {
-      frameService.remove(id);
-      reload();
+  const handleDelete = async (id: string, name: string) => {
+    if (isSaving) return;
+    if (!window.confirm(`Delete frame moulding "${name}"?`)) return;
+    setIsSaving(true);
+    setActionError(null);
+    try {
+      const provider = getRepositoryProvider();
+      await provider.frames.delete(id);
+      await reload();
+    } catch (err) {
+      setActionError(
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Failed to delete frame moulding.'
+      );
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -102,6 +168,31 @@ export function FrameManager() {
           Add Frame Moulding
         </button>
       </div>
+
+      {actionError && (
+        <div className="border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-800" role="alert">
+          {actionError}
+        </div>
+      )}
+
+      {loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-800" role="alert">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void reload()}
+            className="inline-flex items-center gap-1 border border-red-400 px-3 py-1 font-mono text-[11px] uppercase"
+          >
+            <RefreshCw className="h-3 w-3" /> Retry
+          </button>
+        </div>
+      )}
+
+      {loading && frames.length === 0 && (
+        <div className="border border-[#E7E3DC] bg-white px-4 py-8 text-center font-mono text-xs text-[#77716A] uppercase">
+          Loading Frame Mouldings…
+        </div>
+      )}
 
       {formOpen && (
         <form
@@ -290,16 +381,18 @@ export function FrameManager() {
           <div className="flex flex-wrap justify-end gap-3 pt-2">
             <button
               type="button"
+              disabled={isSaving}
               onClick={() => setFormOpen(false)}
-              className="min-h-[40px] border border-[#E7E3DC] px-4 py-2 text-xs uppercase"
+              className="min-h-[40px] border border-[#E7E3DC] px-4 py-2 text-xs uppercase disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="min-h-[40px] bg-[#18181B] px-5 py-2 text-xs font-medium tracking-[0.14em] text-[#FAF9F6] uppercase hover:bg-[#B08D57]"
+              disabled={isSaving}
+              className="min-h-[40px] bg-[#18181B] px-5 py-2 text-xs font-medium tracking-[0.14em] text-[#FAF9F6] uppercase hover:bg-[#B08D57] disabled:opacity-50"
             >
-              {editingId ? 'Save Frame' : 'Create Frame'}
+              {isSaving ? 'Saving…' : editingId ? 'Save Frame' : 'Create Frame'}
             </button>
           </div>
         </form>
@@ -336,16 +429,18 @@ export function FrameManager() {
             <div className="mt-4 flex flex-wrap justify-end gap-2 border-t border-[#E7E3DC] pt-3">
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={() => openEdit(frame)}
-                className="inline-flex min-h-[38px] items-center gap-1 border border-[#E7E3DC] px-3 py-1.5 text-xs hover:border-[#18181B]"
+                className="inline-flex min-h-[38px] items-center gap-1 border border-[#E7E3DC] px-3 py-1.5 text-xs hover:border-[#18181B] disabled:opacity-50"
               >
                 <Pencil className="h-3 w-3" />
                 Edit
               </button>
               <button
                 type="button"
-                onClick={() => handleDelete(frame.id, frame.name)}
-                className="inline-flex min-h-[38px] items-center gap-1 border border-red-200 px-3 py-1.5 text-xs text-red-700 hover:bg-red-50"
+                disabled={isSaving}
+                onClick={() => void handleDelete(frame.id, frame.name)}
+                className="inline-flex min-h-[38px] items-center gap-1 border border-red-200 px-3 py-1.5 text-xs text-red-700 hover:bg-red-50 disabled:opacity-50"
               >
                 <Trash2 className="h-3 w-3" />
                 Delete

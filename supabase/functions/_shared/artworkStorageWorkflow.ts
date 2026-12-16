@@ -20,6 +20,7 @@ import {
 import type { ImageProcessorAdapter, PreEncodedDerivativesInput } from './imageProcessor.ts';
 import { stripImageMetadata } from './imageProcessor.ts';
 import { verifyArtistAdminRequest, type CallerAuthClient, type AdminTableReaderClient } from './adminAuth.ts';
+import { sanitizeErrorForLog } from './edgeRuntime.ts';
 
 export interface StorageBucketAdapter {
   upload: (
@@ -153,9 +154,12 @@ async function uploadBatchWithRollback(
     });
     if (error) {
       await cleanupUploadedObjects(serviceClient, uploaded);
+      if (typeof console !== 'undefined' && typeof console.error === 'function') {
+        console.error('[artwork-storage] upload failed:', JSON.stringify(sanitizeErrorForLog(error)));
+      }
       throw new StorageSecurityError(
         'STORAGE_UPLOAD_FAILED',
-        `Storage upload failed for ${item.bucket}/${item.path}: ${error.message ?? 'unknown error'}`,
+        'Storage upload failed. Please retry.',
         502
       );
     }
@@ -281,9 +285,12 @@ export async function uploadArtworkMediaWorkflow(
   if (insertErr || !insertedRow) {
     // Compensating rollback: remove newly uploaded objects so zero orphans remain
     await cleanupUploadedObjects(deps.serviceClient, uploaded);
+    if (typeof console !== 'undefined' && typeof console.error === 'function') {
+      console.error('[artwork-storage] metadata insert failed:', JSON.stringify(sanitizeErrorForLog(insertErr)));
+    }
     throw new StorageSecurityError(
       'DB_PERSISTENCE_FAILED',
-      `Failed to save artwork_images record (Storage objects rolled back): ${insertErr?.message ?? 'unknown error'}`,
+      'Failed to save artwork media metadata (uploads rolled back).',
       500
     );
   }
@@ -387,9 +394,12 @@ export async function replaceArtworkMediaWorkflow(
   if (updateErr || !updatedRow) {
     // Roll back ONLY the new objects; preserve the previous image intact
     await cleanupUploadedObjects(deps.serviceClient, newlyUploaded);
+    if (typeof console !== 'undefined' && typeof console.error === 'function') {
+      console.error('[artwork-storage] metadata update failed:', JSON.stringify(sanitizeErrorForLog(updateErr)));
+    }
     throw new StorageSecurityError(
       'DB_UPDATE_FAILED',
-      `Failed updating artwork_images row; previous image preserved and new uploads rolled back.`,
+      'Failed updating artwork media metadata; previous media preserved and new uploads rolled back.',
       500
     );
   }
@@ -445,9 +455,12 @@ export async function deleteArtworkMediaWorkflow(
   // Delete DB row FIRST so synchronization triggers clear public_artwork_image_catalogue immediately
   const { error: delErr } = await deps.serviceClient.from('artwork_images').delete().eq('id', imageId);
   if (delErr) {
+    if (typeof console !== 'undefined' && typeof console.error === 'function') {
+      console.error('[artwork-storage] metadata delete failed:', JSON.stringify(sanitizeErrorForLog(delErr)));
+    }
     throw new StorageSecurityError(
       'DB_DELETE_FAILED',
-      `Failed deleting artwork_images record: ${delErr.message ?? 'unknown error'}`,
+      'Failed deleting artwork media metadata.',
       500
     );
   }
@@ -517,9 +530,12 @@ export async function createOriginalSignedUrlWorkflow(
     .createSignedUrl(safePath, ttl, { download: true });
 
   if (signErr || !signedData?.signedUrl) {
+    if (typeof console !== 'undefined' && typeof console.error === 'function') {
+      console.error('[artwork-storage] signed URL failed:', JSON.stringify(sanitizeErrorForLog(signErr)));
+    }
     throw new StorageSecurityError(
       'SIGNED_URL_FAILED',
-      `Unable to create signed URL for private original: ${signErr?.message ?? 'unknown error'}`,
+      'Unable to create signed URL for private original.',
       502
     );
   }

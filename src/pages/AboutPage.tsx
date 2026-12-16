@@ -13,7 +13,7 @@ function getMonogram(name: string): string {
 }
 
 export function AboutPage() {
-  const { settings } = useArtistSettings();
+  const { settings, loading, error, refresh } = useArtistSettings();
   const waDigits = normalizeWhatsAppDigits(settings.whatsappNumber);
   const monogram = getMonogram(settings.displayArtistName);
   const firstName = settings.displayArtistName.trim().split(/\s+/)[0] || settings.displayArtistName;
@@ -44,11 +44,28 @@ export function AboutPage() {
   return (
     <div className="gallery-fade-in mx-auto max-w-[1400px] px-5 py-12 sm:px-8 sm:py-20 lg:px-12">
       {/* Header Strip */}
-      <div className="border-b border-[#171717]/20 pb-4 font-mono text-[10px] tracking-[0.24em] text-[#171717]/70 uppercase">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#171717]/20 pb-4 font-mono text-[10px] tracking-[0.24em] text-[#171717]/70 uppercase">
         <span>
           {settings.artistName} · Artist Profile
         </span>
+        {loading && <span>Loading studio profile…</span>}
       </div>
+
+      {error && (
+        <div
+          className="mt-6 flex flex-wrap items-center justify-between gap-3 border border-[#B94E35]/40 bg-white px-4 py-3 text-xs text-[#B94E35]"
+          role="alert"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            className="border border-[#171717] bg-[#171717] px-3 py-1 font-mono text-[10px] tracking-[0.14em] text-[#F4EBDD] uppercase"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Main Editorial Profile Grid */}
       <div className="mt-10 grid gap-12 lg:grid-cols-12 lg:items-start lg:gap-16">

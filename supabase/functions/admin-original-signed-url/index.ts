@@ -8,13 +8,18 @@ import {
   createOriginalSignedUrlWorkflow,
   type ArtworkStorageServiceClient,
 } from '../_shared/artworkStorageWorkflow.ts';
-import type { CallerAuthClient } from '../_shared/adminAuth.ts';
+import { verifyArtistAdminRequest, type CallerAuthClient } from '../_shared/adminAuth.ts';
 import { StorageSecurityError } from '../_shared/storagePolicy.ts';
 import {
+  MAX_ADMIN_JSON_REQUEST_BYTES,
   buildCorsHeaders,
   createEdgeSupabaseClients,
   errorToResponse,
+  hasValidCorsConfig,
+  isAllowedCorsOrigin,
+  isDevelopmentEdgeEnvironment,
   jsonResponse,
+  readBoundedJsonObject,
 } from '../_shared/edgeRuntime.ts';
 
 declare const Deno:
@@ -30,13 +35,36 @@ export interface AdminOriginalSignedUrlRuntimeDeps {
     requireAal2: boolean;
   };
   allowedOrigin?: string;
+  isDevelopment?: boolean;
+  maxBodyBytes?: number;
 }
 
 export async function handleAdminOriginalSignedUrlRequest(
   req: Request,
   runtimeDeps?: AdminOriginalSignedUrlRuntimeDeps
 ): Promise<Response> {
-  const corsHeaders = buildCorsHeaders(req.headers.get('Origin'), runtimeDeps?.allowedOrigin);
+  const requestOrigin = req.headers.get('Origin');
+  const isDev = isDevelopmentEdgeEnvironment({ isDevelopment: runtimeDeps?.isDevelopment });
+  const corsHeaders = buildCorsHeaders(requestOrigin, runtimeDeps?.allowedOrigin, {
+    isDevelopment: isDev,
+  });
+
+  if (!hasValidCorsConfig(runtimeDeps?.allowedOrigin, { isDevelopment: isDev })) {
+    return jsonResponse(
+      { error: 'Server configuration error.', code: 'SERVER_CONFIG_MISSING' },
+      500,
+      corsHeaders
+    );
+  }
+
+  if (!isAllowedCorsOrigin(requestOrigin, runtimeDeps?.allowedOrigin, { isDevelopment: isDev })) {
+    return jsonResponse(
+      { error: 'Origin not allowed.', code: 'ORIGIN_NOT_ALLOWED' },
+      403,
+      corsHeaders
+    );
+  }
+
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
@@ -58,17 +86,27 @@ export async function handleAdminOriginalSignedUrlRequest(
       });
     const { userClient, serviceClient, requireAal2 } = createClients(authHeader);
 
-    let parsedBody: unknown;
-    try {
-      parsedBody = await req.json();
-    } catch {
-      throw new StorageSecurityError('INVALID_JSON', 'Request body must be valid JSON.', 400);
-    }
-    if (!parsedBody || typeof parsedBody !== 'object' || Array.isArray(parsedBody)) {
-      throw new StorageSecurityError('INVALID_JSON', 'JSON request body must be an object.', 400);
+    // Reject unauthenticated, non-admin, or non-AAL2 callers BEFORE reading/parsing request bodies.
+    await verifyArtistAdminRequest({
+      authorizationHeader: authHeader,
+      userClient,
+      serviceClient,
+      requireAal2,
+    });
+
+    const contentType = (req.headers.get('Content-Type') ?? '').toLowerCase();
+    if (!contentType.includes('application/json')) {
+      throw new StorageSecurityError(
+        'UNSUPPORTED_CONTENT_TYPE',
+        'Expected application/json request body.',
+        415
+      );
     }
 
-    const body = parsedBody as Record<string, unknown>;
+    const body = await readBoundedJsonObject(
+      req,
+      runtimeDeps?.maxBodyBytes ?? MAX_ADMIN_JSON_REQUEST_BYTES
+    );
     let expiresInSeconds: number | undefined;
     if (body.expiresInSeconds !== undefined) {
       if (

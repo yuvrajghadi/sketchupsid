@@ -4,7 +4,7 @@ import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { normalizeWhatsAppDigits } from '../services/leadService';
 
 export function ContactPage() {
-  const { settings } = useArtistSettings();
+  const { settings, loading, error, refresh } = useArtistSettings();
   useDocumentMeta({
     title: `Contact — ${settings.artistName}`,
     description: 'Studio inquiries, private viewing appointments, and acquisition consultations.',
@@ -26,6 +26,26 @@ export function ContactPage() {
           Arrange a private studio viewing, request high-resolution close-up photographs of
           surface brushwork, or inquire about domestic and international crated shipping.
         </p>
+        {loading && (
+          <p className="mt-3 font-mono text-[10px] tracking-[0.18em] text-[#171717]/60 uppercase">
+            Loading studio contact details…
+          </p>
+        )}
+        {error && (
+          <div
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 border border-[#B94E35]/40 bg-white px-4 py-3 text-xs text-[#B94E35]"
+            role="alert"
+          >
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => void refresh()}
+              className="border border-[#171717] bg-[#171717] px-3 py-1 font-mono text-[10px] tracking-[0.14em] text-[#F4EBDD] uppercase"
+            >
+              Retry
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="mt-14 divide-y divide-[#171717]/15 border-y border-[#171717]">

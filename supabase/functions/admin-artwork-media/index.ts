@@ -12,13 +12,20 @@ import {
   uploadEditorialMediaWorkflow,
   type ArtworkStorageServiceClient,
 } from '../_shared/artworkStorageWorkflow.ts';
-import type { CallerAuthClient } from '../_shared/adminAuth.ts';
+import { verifyArtistAdminRequest, type CallerAuthClient } from '../_shared/adminAuth.ts';
 import { StorageSecurityError } from '../_shared/storagePolicy.ts';
 import {
+  MAX_ADMIN_JSON_REQUEST_BYTES,
+  MAX_ADMIN_MULTIPART_REQUEST_BYTES,
   buildCorsHeaders,
   createEdgeSupabaseClients,
   errorToResponse,
+  hasValidCorsConfig,
+  isAllowedCorsOrigin,
+  isDevelopmentEdgeEnvironment,
   jsonResponse,
+  readBoundedJsonObject,
+  readBoundedMultipartFormData,
 } from '../_shared/edgeRuntime.ts';
 
 declare const Deno:
@@ -35,6 +42,9 @@ export interface AdminArtworkMediaRuntimeDeps {
   };
   imageProcessor?: ImageProcessorAdapter;
   allowedOrigin?: string;
+  isDevelopment?: boolean;
+  maxJsonBodyBytes?: number;
+  maxMultipartBodyBytes?: number;
 }
 
 async function readFileFieldBytes(
@@ -74,24 +84,32 @@ function parseSortOrderField(form: FormData): number {
   return parsed;
 }
 
-async function parseJsonObjectBody(req: Request): Promise<Record<string, unknown>> {
-  let raw: unknown;
-  try {
-    raw = await req.json();
-  } catch {
-    throw new StorageSecurityError('INVALID_JSON', 'Request body must be valid JSON.', 400);
-  }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new StorageSecurityError('INVALID_JSON', 'JSON request body must be an object.', 400);
-  }
-  return raw as Record<string, unknown>;
-}
-
 export async function handleAdminArtworkMediaRequest(
   req: Request,
   runtimeDeps?: AdminArtworkMediaRuntimeDeps
 ): Promise<Response> {
-  const corsHeaders = buildCorsHeaders(req.headers.get('Origin'), runtimeDeps?.allowedOrigin);
+  const requestOrigin = req.headers.get('Origin');
+  const isDev = isDevelopmentEdgeEnvironment({ isDevelopment: runtimeDeps?.isDevelopment });
+  const corsHeaders = buildCorsHeaders(requestOrigin, runtimeDeps?.allowedOrigin, {
+    isDevelopment: isDev,
+  });
+
+  if (!hasValidCorsConfig(runtimeDeps?.allowedOrigin, { isDevelopment: isDev })) {
+    return jsonResponse(
+      { error: 'Server configuration error.', code: 'SERVER_CONFIG_MISSING' },
+      500,
+      corsHeaders
+    );
+  }
+
+  if (!isAllowedCorsOrigin(requestOrigin, runtimeDeps?.allowedOrigin, { isDevelopment: isDev })) {
+    return jsonResponse(
+      { error: 'Origin not allowed.', code: 'ORIGIN_NOT_ALLOWED' },
+      403,
+      corsHeaders
+    );
+  }
+
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
@@ -112,12 +130,24 @@ export async function handleAdminArtworkMediaRequest(
         };
       });
     const { userClient, serviceClient, requireAal2 } = createClients(authHeader);
-    const imageProcessor = runtimeDeps?.imageProcessor ?? createImageProcessor();
 
-    const contentType = (req.headers.get('Content-Type') ?? '').toLowerCase();
+    // Reject unauthenticated, non-admin, or non-AAL2 callers BEFORE reading/parsing request bodies.
+    await verifyArtistAdminRequest({
+      authorizationHeader: authHeader,
+      userClient,
+      serviceClient,
+      requireAal2,
+    });
+
+    const imageProcessor = runtimeDeps?.imageProcessor ?? createImageProcessor();
+    const rawContentType = req.headers.get('Content-Type') ?? '';
+    const contentType = rawContentType.toLowerCase();
 
     if (contentType.includes('application/json')) {
-      const body = await parseJsonObjectBody(req);
+      const body = await readBoundedJsonObject(
+        req,
+        runtimeDeps?.maxJsonBodyBytes ?? MAX_ADMIN_JSON_REQUEST_BYTES
+      );
       if (body.action === 'delete') {
         const result = await deleteArtworkMediaWorkflow(
           {
@@ -141,7 +171,11 @@ export async function handleAdminArtworkMediaRequest(
       );
     }
 
-    const form = await req.formData();
+    const form = await readBoundedMultipartFormData(
+      req,
+      rawContentType,
+      runtimeDeps?.maxMultipartBodyBytes ?? MAX_ADMIN_MULTIPART_REQUEST_BYTES
+    );
     const action = (readOptionalTextField(form, 'action') ?? 'upload').trim();
 
     if (action === 'upload-editorial') {

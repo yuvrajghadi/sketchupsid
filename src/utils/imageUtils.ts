@@ -274,3 +274,135 @@ export async function readImageFileAsDataUrl(file: File, maxDimension = 1400): P
   const processed = await processUploadedArtworkImage(file, maxDimension);
   return processed.dataUrl;
 }
+
+export interface WebpDerivativesResult {
+  displayWebp: Blob;
+  thumbnailWebp: Blob;
+  naturalWidth: number;
+  naturalHeight: number;
+}
+
+async function canvasToWebpBlob(
+  img: HTMLImageElement,
+  width: number,
+  height: number,
+  quality: number
+): Promise<Blob> {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Browser Canvas 2D context is unavailable for WebP encoding.');
+  }
+  ctx.drawImage(img, 0, 0, width, height);
+
+  const blob = await new Promise<Blob | null>((resolve) => {
+    if (typeof canvas.toBlob !== 'function') {
+      resolve(null);
+      return;
+    }
+    canvas.toBlob((result) => resolve(result), 'image/webp', quality);
+  });
+
+  if (!blob || blob.type !== 'image/webp') {
+    throw new Error(
+      'WebP encoding is not supported in this browser runtime and the server encoder is not yet active.'
+    );
+  }
+  return blob;
+}
+
+/**
+ * Encodes a single aspect-preserving WebP derivative (maxDimension px) for editorial
+ * journal/studio uploads without bypassing server WebP validation or storing inline Base64.
+ */
+export async function encodeImageFileToSingleWebp(
+  file: File,
+  maxDimension = 1400,
+  quality = 0.85
+): Promise<{ webpBlob: Blob; naturalWidth: number; naturalHeight: number }> {
+  if (file.type && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type.toLowerCase())) {
+    throw new Error('Unsupported file type. Only JPEG, PNG, and WebP images are permitted.');
+  }
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image binary.'));
+      img.onload = async () => {
+        try {
+          const naturalWidth = Math.max(1, img.naturalWidth || img.width);
+          const naturalHeight = Math.max(1, img.naturalHeight || img.height);
+          const maxSide = Math.max(naturalWidth, naturalHeight);
+          const scale = Math.min(1, maxDimension / maxSide);
+          const targetW = Math.max(1, Math.round(naturalWidth * scale));
+          const targetH = Math.max(1, Math.round(naturalHeight * scale));
+
+          const webpBlob = await canvasToWebpBlob(img, targetW, targetH, quality);
+          resolve({ webpBlob, naturalWidth, naturalHeight });
+        } catch (err) {
+          reject(err);
+        }
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Encodes aspect-preserving WebP display (<=1800px) and thumbnail (<=720px) derivatives
+ * in browser Canvas for authenticated Storage uploads without copying raw originals publicly.
+ */
+export async function encodeImageFileToWebpDerivatives(
+  file: File,
+  displayMaxDimension = 1800,
+  thumbnailMaxDimension = 720
+): Promise<WebpDerivativesResult> {
+  if (file.type && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type.toLowerCase())) {
+    throw new Error('Unsupported file type. Only JPEG, PNG, and WebP images are permitted.');
+  }
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read artwork file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image binary.'));
+      img.onload = async () => {
+        try {
+          const naturalWidth = Math.max(1, img.naturalWidth || img.width);
+          const naturalHeight = Math.max(1, img.naturalHeight || img.height);
+          const maxSide = Math.max(naturalWidth, naturalHeight);
+
+          const displayScale = Math.min(1, displayMaxDimension / maxSide);
+          const displayW = Math.max(1, Math.round(naturalWidth * displayScale));
+          const displayH = Math.max(1, Math.round(naturalHeight * displayScale));
+
+          const thumbScale = Math.min(1, thumbnailMaxDimension / maxSide);
+          const thumbW = Math.max(1, Math.round(naturalWidth * thumbScale));
+          const thumbH = Math.max(1, Math.round(naturalHeight * thumbScale));
+
+          const [displayWebp, thumbnailWebp] = await Promise.all([
+            canvasToWebpBlob(img, displayW, displayH, 0.85),
+            canvasToWebpBlob(img, thumbW, thumbH, 0.8),
+          ]);
+
+          resolve({
+            displayWebp,
+            thumbnailWebp,
+            naturalWidth,
+            naturalHeight,
+          });
+        } catch (err) {
+          reject(err);
+        }
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}

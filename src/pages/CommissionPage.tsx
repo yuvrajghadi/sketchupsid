@@ -1,19 +1,14 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { CheckCircle2, MessageCircle } from 'lucide-react';
-import { artworkService } from '../services/artworkService';
 import { useArtistSettings } from '../hooks/useArtistSettings';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { getRepositoryProvider } from '../repositories';
+import { isRepositoryError } from '../repositories/errors';
 import { buildWhatsAppUrl } from '../services/leadService';
+import type { Artwork } from '../types/artwork';
 import { calculateFramingQuotation } from '../utils/pricing';
 import { formatDimensions } from '../utils/formatCurrency';
-
-function createCommissionIdempotencyKey(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `comm-${crypto.randomUUID()}`;
-  }
-  return `comm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
+import { InquiryIdempotencyTracker } from '../utils/idempotency';
 
 function parseRequestedDimensions(raw: string): { width?: number; height?: number } {
   const match = raw.match(/(\d+(?:\.\d+)?)\s*[^\d.]+\s*(\d+(?:\.\d+)?)/);
@@ -34,13 +29,37 @@ export function CommissionPage() {
     canonicalPath: '/commission',
   });
 
+  const [artworks, setArtworks] = useState<Artwork[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    try {
+      const provider = getRepositoryProvider();
+      void provider.artworks
+        .getAll()
+        .then((items) => {
+          if (!cancelled) {
+            setArtworks(items);
+          }
+        })
+        .catch(() => {
+          // Optional medium suggestions remain gracefully empty if catalog fetch fails
+        });
+    } catch {
+      // Ignored — form submission reports any provider config error explicitly
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const catalogMediums = useMemo(() => {
     const distinct = new Set<string>();
-    for (const art of artworkService.list()) {
+    for (const art of artworks) {
       if (art.medium?.trim()) distinct.add(art.medium.trim());
     }
     return Array.from(distinct);
-  }, []);
+  }, [artworks]);
 
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
@@ -53,7 +72,9 @@ export function CommissionPage() {
   const [submittedUrl, setSubmittedUrl] = useState<string | null>(null);
   const [submittedId, setSubmittedId] = useState<string | null>(null);
   const [whatsappMissing, setWhatsappMissing] = useState(false);
-  const idempotencyKeyRef = useRef<string>(createCommissionIdempotencyKey());
+  const idempotencyTrackerRef = useRef<InquiryIdempotencyTracker>(
+    new InquiryIdempotencyTracker('comm')
+  );
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -85,33 +106,38 @@ export function CommissionPage() {
     });
 
     const parsedDims = parseRequestedDimensions(dimensions);
+    const commissionPayload = {
+      customerName: customerName.trim(),
+      phone: phone.trim(),
+      email: email.trim(),
+      notes: `Medium: ${preferredMedium} | Desired Size: ${dimensions}\n${notes.trim()}`,
+      inquiryType: 'commission_or_print' as const,
+      artworkId: 'commission-custom',
+      artworkTitle: `Bespoke Commission (${preferredMedium})`,
+      artworkDimensions: dimensions || formatDimensions(36, 24),
+      mediumRequest: preferredMedium.trim() || undefined,
+      requestedWidth: parsedDims.width,
+      requestedHeight: parsedDims.height,
+      selectedFrameSKU: 'UNFRAMED',
+      selectedFrameName: 'To Be Discussed',
+      matboardWidth: 0,
+      matboardColor: 'None',
+      glazing: 'To Be Discussed',
+      priceBreakdown: zeroBreakdown,
+      totalPriceINR: 0,
+    };
+    const payloadFingerprint = JSON.stringify(commissionPayload);
+    const idempotencyKey = idempotencyTrackerRef.current.prepareKeyForPayload(payloadFingerprint);
 
     try {
       const provider = getRepositoryProvider();
       const lead = await provider.inquiries.create({
-        customerName: customerName.trim(),
-        phone: phone.trim(),
-        email: email.trim(),
-        notes: `Medium: ${preferredMedium} | Desired Size: ${dimensions}\n${notes.trim()}`,
-        inquiryType: 'commission_or_print',
-        artworkId: 'commission-custom',
-        artworkTitle: `Bespoke Commission (${preferredMedium})`,
-        artworkDimensions: dimensions || formatDimensions(36, 24),
-        mediumRequest: preferredMedium.trim() || undefined,
-        requestedWidth: parsedDims.width,
-        requestedHeight: parsedDims.height,
-        selectedFrameSKU: 'UNFRAMED',
-        selectedFrameName: 'To Be Discussed',
-        matboardWidth: 0,
-        matboardColor: 'None',
-        glazing: 'To Be Discussed',
-        priceBreakdown: zeroBreakdown,
-        totalPriceINR: 0,
-        idempotencyKey: idempotencyKeyRef.current,
+        ...commissionPayload,
+        idempotencyKey,
       });
 
       setSubmittedId(lead.inquiryNumber || lead.id);
-      idempotencyKeyRef.current = createCommissionIdempotencyKey();
+      idempotencyTrackerRef.current.reset();
       const waUrl = buildWhatsAppUrl(settings.whatsappNumber, lead);
       if (waUrl) {
         setSubmittedUrl(waUrl);
@@ -124,6 +150,9 @@ export function CommissionPage() {
         setWhatsappMissing(true);
       }
     } catch (err) {
+      if (isRepositoryError(err) && (err.code === 'CONFLICT' || err.status === 409)) {
+        idempotencyTrackerRef.current.markConflict(payloadFingerprint);
+      }
       setError(
         err instanceof Error && err.message
           ? err.message
@@ -203,7 +232,7 @@ export function CommissionPage() {
                   setPhone('');
                   setEmail('');
                   setNotes('');
-                  idempotencyKeyRef.current = createCommissionIdempotencyKey();
+                  idempotencyTrackerRef.current.reset();
                 }}
                 className="block font-mono text-[11px] tracking-[0.16em] text-[#171717]/70 uppercase underline underline-offset-4 hover:text-[#B94E35]"
               >

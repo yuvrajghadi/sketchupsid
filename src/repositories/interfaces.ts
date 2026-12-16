@@ -116,6 +116,13 @@ export interface ArtworkStorageMediaResult {
   thumbnailUrl: string;
 }
 
+export interface EditorialUploadResult {
+  publicPath: string;
+  publicUrl: string;
+  width: number;
+  height: number;
+}
+
 export interface ArtworkStorageAdapter {
   resolvePublicUrl(pathOrUrl: string | null | undefined): string;
   getOriginalSignedUrl(imageId: string, expiresInSeconds?: number): Promise<OriginalSignedUrlResult>;
@@ -134,6 +141,11 @@ export interface ArtworkStorageAdapter {
     thumbnailWebp: Blob;
     altText?: string;
   }): Promise<ArtworkStorageMediaResult>;
+  uploadEditorialMedia(params: {
+    scope: 'journal' | 'studio';
+    webpBlob: Blob;
+    entryId?: string;
+  }): Promise<EditorialUploadResult>;
   deleteArtworkMedia(imageId: string): Promise<boolean>;
 }
 

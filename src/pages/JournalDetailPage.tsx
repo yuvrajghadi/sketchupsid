@@ -1,8 +1,10 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { useArtistSettings } from '../hooks/useArtistSettings';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
-import { journalService } from '../services/journalService';
+import { getRepositoryProvider } from '../repositories';
+import type { JournalEntry } from '../types/journal';
 
 function formatDate(iso?: string): string | null {
   if (!iso) return null;
@@ -18,7 +20,42 @@ function formatDate(iso?: string): string | null {
 export function JournalDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const { settings } = useArtistSettings();
-  const entry = slug ? journalService.getBySlug(slug) : null;
+  const [entry, setEntry] = useState<JournalEntry | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const requestIdRef = useRef(0);
+
+  const loadEntry = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const provider = getRepositoryProvider();
+      const loaded = slug ? await provider.journal.getBySlug(slug) : null;
+      if (requestId !== requestIdRef.current) return;
+      // Never render unpublished articles publicly
+      setEntry(loaded && loaded.status === 'published' ? loaded : null);
+    } catch (err) {
+      if (requestId !== requestIdRef.current) return;
+      const msg =
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Unable to load journal entry.';
+      setError(msg);
+      setEntry(null);
+    } finally {
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+      }
+    }
+  }, [slug]);
+
+  useEffect(() => {
+    void loadEntry();
+    return () => {
+      requestIdRef.current += 1;
+    };
+  }, [loadEntry]);
 
   useDocumentMeta({
     title: entry ? `${entry.title} — ${settings.artistName}` : `Entry Not Found — ${settings.artistName}`,
@@ -28,6 +65,46 @@ export function JournalDetailPage() {
     canonicalPath: slug ? `/journal/${slug}` : '/journal',
     ogImage: entry?.coverImageUrl,
   });
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-3xl px-5 py-24 text-center sm:px-8">
+        <p className="font-mono text-xs tracking-[0.2em] text-[#171717]/70 uppercase">
+          Loading Journal Entry…
+        </p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="mx-auto max-w-3xl px-5 py-24 text-center sm:px-8" role="alert">
+        <p className="font-mono text-[10px] tracking-[0.24em] text-[#B94E35] uppercase">
+          Studio Journal
+        </p>
+        <h1 className="font-serif mt-3 text-3xl font-light text-[#171717]">
+          Unable to Load Entry
+        </h1>
+        <p className="mx-auto mt-3 max-w-md text-sm text-[#171717]/75">{error}</p>
+        <div className="mt-8 flex flex-wrap justify-center gap-4">
+          <button
+            type="button"
+            onClick={() => void loadEntry()}
+            className="border border-[#171717] bg-[#171717] px-6 py-3 font-mono text-[11px] tracking-[0.18em] text-[#F4EBDD] uppercase hover:bg-[#B94E35] hover:border-[#B94E35]"
+          >
+            Retry
+          </button>
+          <Link
+            to="/journal"
+            className="inline-flex items-center gap-2 border-b border-[#171717] pb-1 font-mono text-xs tracking-[0.18em] text-[#171717] uppercase"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Studio Journal
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   if (!entry) {
     return (

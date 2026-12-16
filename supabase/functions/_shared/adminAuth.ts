@@ -69,7 +69,7 @@ export async function verifyArtistAdminRequest(params: {
   if (userError || !userData?.user?.id) {
     throw new StorageSecurityError(
       'INVALID_JWT',
-      userError?.message || 'Invalid or expired authentication token.',
+      'Invalid or expired authentication token.',
       401
     );
   }

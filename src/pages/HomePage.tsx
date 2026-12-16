@@ -1,8 +1,10 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ArrowDown, ArrowRight } from 'lucide-react';
-import { artworkService, type ArtworkSortOption } from '../services/artworkService';
-import { journalService } from '../services/journalService';
+import { filterAndSortArtworks, type ArtworkSortOption } from '../services/artworkService';
+import { getRepositoryProvider } from '../repositories';
+import type { Artwork } from '../types/artwork';
+import type { JournalEntry } from '../types/journal';
 import { useArtistSettings } from '../hooks/useArtistSettings';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { ArtworkImage } from '../components/common/ArtworkImage';
@@ -52,10 +54,62 @@ export function HomePage() {
     }
   }, [location.hash]);
 
-  const allArtworks = useMemo(() => artworkService.list(), []);
-  const publishedJournalEntries = useMemo(() => journalService.listPublished(), []);
-  const mediums = useMemo(() => artworkService.getMediums(), []);
-  const categories = useMemo(() => artworkService.getCategories(), []);
+  const [allArtworks, setAllArtworks] = useState<Artwork[]>([]);
+  const [publishedJournalEntries, setPublishedJournalEntries] = useState<JournalEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const requestIdRef = useRef(0);
+
+  const loadHomeData = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const provider = getRepositoryProvider();
+      const [artworksResult, journalResult] = await Promise.all([
+        provider.artworks.getAll(),
+        provider.journal.listPublished(),
+      ]);
+      if (requestId !== requestIdRef.current) return;
+      setAllArtworks(artworksResult);
+      setPublishedJournalEntries(journalResult.filter((e) => e.status === 'published'));
+    } catch (err) {
+      if (requestId !== requestIdRef.current) return;
+      const msg =
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Unable to load studio exhibition catalog.';
+      setError(msg);
+    } finally {
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadHomeData();
+    return () => {
+      // Invalidate any in-flight load response on unmount
+      requestIdRef.current += 1;
+    };
+  }, [loadHomeData]);
+
+  const mediums = useMemo(() => {
+    const set = new Set<string>();
+    for (const a of allArtworks) {
+      if (a.medium?.trim()) set.add(a.medium.trim());
+    }
+    return Array.from(set);
+  }, [allArtworks]);
+
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    for (const a of allArtworks) {
+      if (a.category?.trim()) set.add(a.category.trim());
+    }
+    return Array.from(set);
+  }, [allArtworks]);
 
   // Derive gallery filter/sort state cleanly from URL searchParams with safe fallback
   const urlQuery = searchParams.get('q') ?? '';
@@ -177,14 +231,14 @@ export function HomePage() {
 
   const filteredArtworks = useMemo(
     () =>
-      artworkService.list({
+      filterAndSortArtworks(allArtworks, {
         search: deferredSearch,
         medium: selectedMedium,
         status: selectedAvailability,
         category: selectedCategory,
         sort: sortBy,
       }),
-    [deferredSearch, selectedMedium, selectedAvailability, selectedCategory, sortBy]
+    [allArtworks, deferredSearch, selectedMedium, selectedAvailability, selectedCategory, sortBy]
   );
 
   const hasProvisionalInResults = useMemo(
@@ -221,6 +275,37 @@ export function HomePage() {
     ogImage: heroArtwork?.imageUrl,
     jsonLd: homeJsonLd,
   });
+
+  if (loading && allArtworks.length === 0) {
+    return (
+      <div className="mx-auto max-w-[1400px] px-5 py-24 text-center sm:px-8 lg:px-12">
+        <p className="font-mono text-xs tracking-[0.2em] text-[#171717]/70 uppercase">
+          Loading Studio Exhibition…
+        </p>
+      </div>
+    );
+  }
+
+  if (error && allArtworks.length === 0) {
+    return (
+      <div className="mx-auto max-w-2xl px-5 py-24 text-center sm:px-8" role="alert">
+        <p className="font-mono text-[10px] tracking-[0.24em] text-[#B94E35] uppercase">
+          Studio Catalog Unavailable
+        </p>
+        <h1 className="font-serif mt-3 text-3xl font-light text-[#171717]">
+          Unable to load the gallery catalog right now.
+        </h1>
+        <p className="mt-3 text-sm text-[#171717]/75">{error}</p>
+        <button
+          type="button"
+          onClick={() => void loadHomeData()}
+          className="mt-6 border border-[#171717] bg-[#171717] px-6 py-3 font-mono text-[11px] tracking-[0.18em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#B94E35] hover:border-[#B94E35]"
+        >
+          Retry Loading Gallery
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="gallery-fade-in">

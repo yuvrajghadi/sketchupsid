@@ -500,16 +500,23 @@ describe('Phase 4.3D.2A — Real Artwork Image Validation & Optimization Contrac
 describe('Phase 4.3D.2A — Edge Function HTTP & CORS Runtime Verification', () => {
   it('handles multi-origin CORS matching, rejects untrusted reflection, and fails safely without Deno env', () => {
     const multi = 'https://sidsartverse.vercel.app, http://localhost:5173';
-    expect(buildCorsHeaders('https://sidsartverse.vercel.app', multi)).toMatchObject({
+    expect(buildCorsHeaders('https://sidsartverse.vercel.app', multi, { isDevelopment: true })).toMatchObject({
       'Access-Control-Allow-Origin': 'https://sidsartverse.vercel.app',
       Vary: 'Origin',
     });
-    expect(buildCorsHeaders('http://localhost:5173', multi)).toMatchObject({
+    expect(buildCorsHeaders('http://localhost:5173', multi, { isDevelopment: true })).toMatchObject({
       'Access-Control-Allow-Origin': 'http://localhost:5173',
       Vary: 'Origin',
     });
-    expect(buildCorsHeaders('https://attacker.example', multi)['Access-Control-Allow-Origin']).toBe(
-      'https://sidsartverse.vercel.app'
+    expect(
+      buildCorsHeaders('https://attacker.example', multi, { isDevelopment: true })
+    ).not.toHaveProperty('Access-Control-Allow-Origin');
+    expect(
+      buildCorsHeaders('https://attacker.example', multi, { isDevelopment: true }).Vary
+    ).toBe('Origin');
+    // Production mode rejects localhost and missing ALLOWED_ORIGIN
+    expect(buildCorsHeaders('http://localhost:5173', undefined, { isDevelopment: false })).not.toHaveProperty(
+      'Access-Control-Allow-Origin'
     );
 
     expect(() => createEdgeSupabaseClients('Bearer token')).toThrowError(
@@ -525,14 +532,21 @@ describe('Phase 4.3D.2A — Edge Function HTTP & CORS Runtime Verification', () 
         method: 'OPTIONS',
         headers: { Origin: 'http://localhost:5173' },
       }),
-      { createClients: harness.createClients }
+      { createClients: harness.createClients, isDevelopment: true }
     );
     expect(preflight.status).toBe(200);
     expect(preflight.headers.get('Access-Control-Allow-Methods')).toContain('POST');
 
+    const prodFailClosedRes = await handleAdminArtworkMediaRequest(
+      new Request('https://edge.local/admin-artwork-media', { method: 'OPTIONS' }),
+      { createClients: harness.createClients, isDevelopment: false }
+    );
+    expect(prodFailClosedRes.status).toBe(500);
+    expect(await prodFailClosedRes.json()).toMatchObject({ code: 'SERVER_CONFIG_MISSING' });
+
     const getRes = await handleAdminArtworkMediaRequest(
       new Request('https://edge.local/admin-artwork-media', { method: 'GET' }),
-      { createClients: harness.createClients }
+      { createClients: harness.createClients, isDevelopment: true }
     );
     expect(getRes.status).toBe(405);
     expect(getRes.headers.get('Cache-Control')).toBe('no-store');
@@ -546,7 +560,7 @@ describe('Phase 4.3D.2A — Edge Function HTTP & CORS Runtime Verification', () 
         },
         body: '{invalid-json',
       }),
-      { createClients: harness.createClients }
+      { createClients: harness.createClients, isDevelopment: true }
     );
     expect(badJsonRes.status).toBe(400);
     expect(await badJsonRes.json()).toMatchObject({ code: 'INVALID_JSON' });
@@ -562,7 +576,7 @@ describe('Phase 4.3D.2A — Edge Function HTTP & CORS Runtime Verification', () 
         ],
         { Authorization: 'Bearer admin-jwt' }
       ),
-      { createClients: harness.createClients }
+      { createClients: harness.createClients, isDevelopment: true }
     );
     expect(partialRes.status).toBe(400);
     expect(await partialRes.json()).toMatchObject({ code: 'INCOMPLETE_DERIVATIVES' });
@@ -580,7 +594,7 @@ describe('Phase 4.3D.2A — Edge Function HTTP & CORS Runtime Verification', () 
         ],
         { Authorization: 'Bearer admin-jwt' }
       ),
-      { createClients: harness.createClients }
+      { createClients: harness.createClients, isDevelopment: true }
     );
     expect(badSortRes.status).toBe(400);
     expect(await badSortRes.json()).toMatchObject({ code: 'INVALID_SORT_ORDER' });
@@ -607,12 +621,25 @@ describe('Phase 4.3D.2A — Edge Function HTTP & CORS Runtime Verification', () 
     const anonHarness = createInMemoryServiceHarness({ callerRole: 'anon' });
     const anonRes = await handleAdminArtworkMediaRequest(makeUploadReq(), {
       createClients: anonHarness.createClients,
+      isDevelopment: true,
     });
     expect(anonRes.status).toBe(401);
+
+    // Unauthorized caller sending malformed JSON still gets 401 before body parsing
+    const anonMalformedRes = await handleAdminArtworkMediaRequest(
+      new Request('https://edge.local/admin-artwork-media', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{invalid-json',
+      }),
+      { createClients: anonHarness.createClients, allowedOrigin: 'https://sidsartverse.vercel.app' }
+    );
+    expect(anonMalformedRes.status).toBe(401);
 
     const nonAdminHarness = createInMemoryServiceHarness({ callerRole: 'non-admin' });
     const nonAdminRes = await handleAdminArtworkMediaRequest(makeUploadReq('viewer-jwt'), {
       createClients: nonAdminHarness.createClients,
+      isDevelopment: true,
     });
     expect(nonAdminRes.status).toBe(403);
     expect(nonAdminHarness.storedObjects.size).toBe(0);
@@ -624,6 +651,7 @@ describe('Phase 4.3D.2A — Edge Function HTTP & CORS Runtime Verification', () 
     });
     const aal1Res = await handleAdminArtworkMediaRequest(makeUploadReq('admin-aal1-jwt'), {
       createClients: aal1Harness.createClients,
+      isDevelopment: true,
     });
     expect(aal1Res.status).toBe(403);
     expect(await aal1Res.json()).toMatchObject({ code: 'MFA_AAL2_REQUIRED' });
@@ -631,6 +659,7 @@ describe('Phase 4.3D.2A — Edge Function HTTP & CORS Runtime Verification', () 
     const adminHarness = createInMemoryServiceHarness({ callerRole: 'admin' });
     const uploadRes = await handleAdminArtworkMediaRequest(makeUploadReq('admin-jwt'), {
       createClients: adminHarness.createClients,
+      isDevelopment: true,
     });
     expect(uploadRes.status).toBe(201);
     const uploadedBody = (await uploadRes.json()) as {
@@ -652,7 +681,7 @@ describe('Phase 4.3D.2A — Edge Function HTTP & CORS Runtime Verification', () 
         },
         body: JSON.stringify({ action: 'delete', imageId: uploadedBody.image.id }),
       }),
-      { createClients: adminHarness.createClients }
+      { createClients: adminHarness.createClients, isDevelopment: true }
     );
     expect(delRes.status).toBe(200);
     expect(adminHarness.storedObjects.size).toBe(0);
@@ -690,10 +719,44 @@ describe('Phase 4.3D.2A — Edge Function HTTP & CORS Runtime Verification', () 
           expiresInSeconds: -10,
         }),
       }),
-      { createClients: harness.createClients }
+      { createClients: harness.createClients, isDevelopment: true }
     );
     expect(badTtlRes.status).toBe(400);
     expect(await badTtlRes.json()).toMatchObject({ code: 'INVALID_TTL' });
+
+    // Fail-closed CORS outside dev
+    const signedUrlFailClosedRes = await handleAdminOriginalSignedUrlRequest(
+      new Request('https://edge.local/admin-original-signed-url', { method: 'OPTIONS' }),
+      { createClients: harness.createClients, isDevelopment: false }
+    );
+    expect(signedUrlFailClosedRes.status).toBe(500);
+    expect(await signedUrlFailClosedRes.json()).toMatchObject({ code: 'SERVER_CONFIG_MISSING' });
+
+    // Unauthorized caller sending invalid JSON fails before body parsing
+    const anonSignedUrlRes = await handleAdminOriginalSignedUrlRequest(
+      new Request('https://edge.local/admin-original-signed-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{invalid-json',
+      }),
+      { createClients: harness.createClients, allowedOrigin: 'https://sidsartverse.vercel.app' }
+    );
+    expect(anonSignedUrlRes.status).toBe(401);
+
+    // Oversized JSON payload triggers 413
+    const hugeSignedUrlRes = await handleAdminOriginalSignedUrlRequest(
+      new Request('https://edge.local/admin-original-signed-url', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer admin-jwt',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ imageId: 'x'.repeat(40000) }),
+      }),
+      { createClients: harness.createClients, allowedOrigin: 'https://sidsartverse.vercel.app' }
+    );
+    expect(hugeSignedUrlRes.status).toBe(413);
+    expect(await hugeSignedUrlRes.json()).toMatchObject({ code: 'PAYLOAD_TOO_LARGE' });
 
     const validRes = await handleAdminOriginalSignedUrlRequest(
       new Request('https://edge.local/admin-original-signed-url', {
@@ -707,7 +770,7 @@ describe('Phase 4.3D.2A — Edge Function HTTP & CORS Runtime Verification', () 
           expiresInSeconds: 9999,
         }),
       }),
-      { createClients: harness.createClients }
+      { createClients: harness.createClients, isDevelopment: true }
     );
     expect(validRes.status).toBe(200);
     expect(validRes.headers.get('Cache-Control')).toBe('no-store');
@@ -727,7 +790,7 @@ describe('Phase 4.3D.2A — Edge Function HTTP & CORS Runtime Verification', () 
           imageId: '99999999-9999-4999-8999-999999999999',
         }),
       }),
-      { createClients: harness.createClients }
+      { createClients: harness.createClients, isDevelopment: true }
     );
     expect(missingRes.status).toBe(404);
     expect(await missingRes.json()).toMatchObject({ code: 'ORIGINAL_NOT_FOUND' });
@@ -772,7 +835,7 @@ describe('Phase 4.3D.2A — Edge Function HTTP & CORS Runtime Verification', () 
         ],
         { Authorization: 'Bearer admin-jwt' }
       ),
-      { createClients: failHarness.createClients }
+      { createClients: failHarness.createClients, isDevelopment: true }
     );
     expect(spoofRes.status).toBe(415);
     expect(await spoofRes.json()).toMatchObject({ code: 'FORBIDDEN_ACTIVE_CONTENT' });
@@ -789,7 +852,7 @@ describe('Phase 4.3D.2A — Edge Function HTTP & CORS Runtime Verification', () 
         ],
         { Authorization: 'Bearer admin-jwt' }
       ),
-      { createClients: failHarness.createClients }
+      { createClients: failHarness.createClients, isDevelopment: true }
     );
     expect(replaceRes.status).toBe(500);
     expect(await replaceRes.json()).toMatchObject({ code: 'DB_UPDATE_FAILED' });
@@ -812,7 +875,7 @@ describe('Phase 4.3D.2A — Edge Function HTTP & CORS Runtime Verification', () 
         ],
         { Authorization: 'Bearer admin-jwt' }
       ),
-      { createClients: harness.createClients }
+      { createClients: harness.createClients, isDevelopment: true }
     );
     expect(nonWebpEditorialRes.status).toBe(415);
     expect(await nonWebpEditorialRes.json()).toMatchObject({ code: 'WEBP_DERIVATIVE_REQUIRED' });
@@ -828,7 +891,7 @@ describe('Phase 4.3D.2A — Edge Function HTTP & CORS Runtime Verification', () 
         ],
         { Authorization: 'Bearer admin-jwt' }
       ),
-      { createClients: harness.createClients }
+      { createClients: harness.createClients, isDevelopment: true }
     );
     expect(webpEditorialRes.status).toBe(200);
     expect(await webpEditorialRes.json()).toMatchObject({
@@ -853,7 +916,7 @@ describe('Phase 4.3D.2A — Edge Function HTTP & CORS Runtime Verification', () 
         ],
         { Authorization: 'Bearer admin-jwt' }
       ),
-      { createClients: harness.createClients }
+      { createClients: harness.createClients, isDevelopment: true }
     );
     expect(oversizedRes.status).toBe(413);
     expect(await oversizedRes.json()).toMatchObject({ code: 'FILE_TOO_LARGE' });
