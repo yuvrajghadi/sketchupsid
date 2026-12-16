@@ -1,11 +1,30 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { CheckCircle2, MessageCircle } from 'lucide-react';
 import { artworkService } from '../services/artworkService';
 import { useArtistSettings } from '../hooks/useArtistSettings';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
-import { buildWhatsAppUrl, leadService } from '../services/leadService';
+import { getRepositoryProvider } from '../repositories';
+import { buildWhatsAppUrl } from '../services/leadService';
 import { calculateFramingQuotation } from '../utils/pricing';
 import { formatDimensions } from '../utils/formatCurrency';
+
+function createCommissionIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `comm-${crypto.randomUUID()}`;
+  }
+  return `comm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function parseRequestedDimensions(raw: string): { width?: number; height?: number } {
+  const match = raw.match(/(\d+(?:\.\d+)?)\s*[^\d.]+\s*(\d+(?:\.\d+)?)/);
+  if (!match) return {};
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return {};
+  }
+  return { width, height };
+}
 
 export function CommissionPage() {
   const { settings } = useArtistSettings();
@@ -30,12 +49,16 @@ export function CommissionPage() {
   const [dimensions, setDimensions] = useState('16" × 20"');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedUrl, setSubmittedUrl] = useState<string | null>(null);
   const [submittedId, setSubmittedId] = useState<string | null>(null);
   const [whatsappMissing, setWhatsappMissing] = useState(false);
+  const idempotencyKeyRef = useRef<string>(createCommissionIdempotencyKey());
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+
     if (!customerName.trim()) {
       setError('Please enter your name.');
       return;
@@ -45,7 +68,12 @@ export function CommissionPage() {
       setError('Please enter a valid phone or WhatsApp number (at least 7 digits).');
       return;
     }
+    if (phoneDigits.length > 15) {
+      setError('Please enter a valid phone or WhatsApp number (no more than 15 digits).');
+      return;
+    }
     setError('');
+    setIsSubmitting(true);
 
     const zeroBreakdown = calculateFramingQuotation({
       artworkBasePriceINR: 0,
@@ -56,33 +84,53 @@ export function CommissionPage() {
       glazingId: 'none',
     });
 
-    const lead = leadService.submitInquiry({
-      customerName: customerName.trim(),
-      phone: phone.trim(),
-      email: email.trim(),
-      notes: `Medium: ${preferredMedium} | Desired Size: ${dimensions}\n${notes.trim()}`,
-      inquiryType: 'commission_or_print',
-      artworkId: 'commission-custom',
-      artworkTitle: `Bespoke Commission (${preferredMedium})`,
-      artworkDimensions: dimensions || formatDimensions(36, 24),
-      selectedFrameSKU: 'UNFRAMED',
-      selectedFrameName: 'To Be Discussed',
-      matboardWidth: 0,
-      matboardColor: 'None',
-      glazing: 'To Be Discussed',
-      priceBreakdown: zeroBreakdown,
-      totalPriceINR: 0,
-    });
+    const parsedDims = parseRequestedDimensions(dimensions);
 
-    setSubmittedId(lead.id);
-    const waUrl = buildWhatsAppUrl(settings.whatsappNumber, lead);
-    if (waUrl) {
-      setSubmittedUrl(waUrl);
-      setWhatsappMissing(false);
-      window.open(waUrl, '_blank', 'noopener,noreferrer');
-    } else {
-      setSubmittedUrl(null);
-      setWhatsappMissing(true);
+    try {
+      const provider = getRepositoryProvider();
+      const lead = await provider.inquiries.create({
+        customerName: customerName.trim(),
+        phone: phone.trim(),
+        email: email.trim(),
+        notes: `Medium: ${preferredMedium} | Desired Size: ${dimensions}\n${notes.trim()}`,
+        inquiryType: 'commission_or_print',
+        artworkId: 'commission-custom',
+        artworkTitle: `Bespoke Commission (${preferredMedium})`,
+        artworkDimensions: dimensions || formatDimensions(36, 24),
+        mediumRequest: preferredMedium.trim() || undefined,
+        requestedWidth: parsedDims.width,
+        requestedHeight: parsedDims.height,
+        selectedFrameSKU: 'UNFRAMED',
+        selectedFrameName: 'To Be Discussed',
+        matboardWidth: 0,
+        matboardColor: 'None',
+        glazing: 'To Be Discussed',
+        priceBreakdown: zeroBreakdown,
+        totalPriceINR: 0,
+        idempotencyKey: idempotencyKeyRef.current,
+      });
+
+      setSubmittedId(lead.inquiryNumber || lead.id);
+      idempotencyKeyRef.current = createCommissionIdempotencyKey();
+      const waUrl = buildWhatsAppUrl(settings.whatsappNumber, lead);
+      if (waUrl) {
+        setSubmittedUrl(waUrl);
+        setWhatsappMissing(false);
+        if (typeof window !== 'undefined' && typeof window.open === 'function') {
+          window.open(waUrl, '_blank', 'noopener,noreferrer');
+        }
+      } else {
+        setSubmittedUrl(null);
+        setWhatsappMissing(true);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to submit your commission brief. Please retry.'
+      );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -148,10 +196,14 @@ export function CommissionPage() {
                 type="button"
                 onClick={() => {
                   setSubmittedId(null);
+                  setSubmittedUrl(null);
+                  setWhatsappMissing(false);
+                  setError('');
                   setCustomerName('');
                   setPhone('');
                   setEmail('');
                   setNotes('');
+                  idempotencyKeyRef.current = createCommissionIdempotencyKey();
                 }}
                 className="block font-mono text-[11px] tracking-[0.16em] text-[#171717]/70 uppercase underline underline-offset-4 hover:text-[#B94E35]"
               >
@@ -161,7 +213,10 @@ export function CommissionPage() {
           ) : (
             <form onSubmit={handleSubmit} className="space-y-6">
               {error && (
-                <p className="border-l-2 border-[#B94E35] bg-white px-3.5 py-2 text-xs text-[#B94E35]">
+                <p
+                  role="alert"
+                  className="border-l-2 border-[#B94E35] bg-white px-3.5 py-2 text-xs text-[#B94E35]"
+                >
                   {error}
                 </p>
               )}
@@ -255,10 +310,11 @@ export function CommissionPage() {
 
               <button
                 type="submit"
-                className="inline-flex items-center gap-2.5 bg-[#171717] px-7 py-4 font-mono text-[11px] font-medium tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#B94E35]"
+                disabled={isSubmitting}
+                className="inline-flex items-center gap-2.5 bg-[#171717] px-7 py-4 font-mono text-[11px] font-medium tracking-[0.2em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#B94E35] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <MessageCircle className="h-4 w-4" />
-                Save &amp; Continue on WhatsApp
+                {isSubmitting ? 'Saving Brief...' : 'Save & Continue on WhatsApp'}
               </button>
             </form>
           )}

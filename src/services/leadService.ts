@@ -107,6 +107,19 @@ export const leadService = {
     return storageRepository.updateLeadStatus(id, status);
   },
 
+  update(
+    id: string,
+    patch: { status?: LeadStatus; internalNotes?: string }
+  ): CustomerLead | null {
+    if (storageRepository.updateLead) {
+      return storageRepository.updateLead(id, patch);
+    }
+    if (patch.status !== undefined) {
+      return storageRepository.updateLeadStatus(id, patch.status);
+    }
+    return this.list().find((item) => item.id === id) ?? null;
+  },
+
   exportAs(format: 'json' | 'csv'): string {
     return storageRepository.exportLeads(format);
   },

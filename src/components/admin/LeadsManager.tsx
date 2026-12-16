@@ -1,7 +1,12 @@
-import { useState } from 'react';
-import { Check, Download, Eye, X } from 'lucide-react';
-import type { CustomerLead, LeadStatus } from '../../types/lead';
-import { leadService } from '../../services/leadService';
+import { useCallback, useEffect, useState } from 'react';
+import { Download, Eye, RefreshCw, X } from 'lucide-react';
+import { getRepositoryProvider } from '../../repositories';
+import {
+  ALL_LEAD_STATUSES,
+  LEAD_STATUS_LABELS,
+  type CustomerLead,
+  type LeadStatus,
+} from '../../types/lead';
 import { formatDimensions, formatINR } from '../../utils/formatCurrency';
 
 function triggerDownload(filename: string, content: string, mimeType: string) {
@@ -16,28 +21,132 @@ function triggerDownload(filename: string, content: string, mimeType: string) {
   URL.revokeObjectURL(url);
 }
 
+function getStatusBadgeClass(status: LeadStatus): string {
+  switch (status) {
+    case 'contacted':
+    case 'awaiting_customer':
+    case 'quoted':
+      return 'border-amber-300 bg-amber-50 text-amber-900';
+    case 'converted':
+      return 'border-emerald-300 bg-emerald-50 text-emerald-800';
+    case 'closed':
+      return 'border-zinc-300 bg-zinc-100 text-zinc-700';
+    case 'spam':
+      return 'border-red-300 bg-red-50 text-red-800';
+    case 'new':
+    default:
+      return 'border-[#B08D57]/50 bg-[#FAF9F6] text-[#8C6D3F]';
+  }
+}
+
 export function LeadsManager() {
-  const [leads, setLeads] = useState<CustomerLead[]>(() => leadService.list());
+  const [leads, setLeads] = useState<CustomerLead[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
   const [selectedLead, setSelectedLead] = useState<CustomerLead | null>(null);
+  const [detailStatus, setDetailStatus] = useState<LeadStatus>('new');
+  const [detailInternalNotes, setDetailInternalNotes] = useState('');
+  const [detailError, setDetailError] = useState('');
+  const [isSavingDetail, setIsSavingDetail] = useState(false);
 
-  const reload = () => setLeads(leadService.list());
+  const loadLeads = useCallback(async () => {
+    setIsLoading(true);
+    setError('');
+    try {
+      const provider = getRepositoryProvider();
+      const items = await provider.inquiries.getAll();
+      setLeads(items);
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to load customer inquiries.'
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
-  const handleStatusToggle = (lead: CustomerLead) => {
-    const nextStatus: LeadStatus = lead.status === 'new' ? 'contacted' : 'new';
-    leadService.setStatus(lead.id, nextStatus);
-    reload();
-    if (selectedLead?.id === lead.id) {
-      setSelectedLead({ ...lead, status: nextStatus });
+  useEffect(() => {
+    void loadLeads();
+  }, [loadLeads]);
+
+  const openDetailsModal = (lead: CustomerLead) => {
+    setSelectedLead(lead);
+    setDetailStatus(lead.status);
+    setDetailInternalNotes(lead.internalNotes ?? '');
+    setDetailError('');
+  };
+
+  const handleStatusChange = async (lead: CustomerLead, nextStatus: LeadStatus) => {
+    if (updatingId || lead.status === nextStatus) return;
+    setUpdatingId(lead.id);
+    setError('');
+    try {
+      const provider = getRepositoryProvider();
+      const updated = await provider.inquiries.updateStatus(lead.id, nextStatus);
+      setLeads((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      if (selectedLead?.id === updated.id) {
+        setSelectedLead(updated);
+        setDetailStatus(updated.status);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to update inquiry status.'
+      );
+    } finally {
+      setUpdatingId(null);
     }
   };
 
-  const handleExport = (format: 'json' | 'csv') => {
-    const data = leadService.exportAs(format);
-    const stamp = new Date().toISOString().slice(0, 10);
-    if (format === 'json') {
-      triggerDownload(`gallery-leads-${stamp}.json`, data, 'application/json');
-    } else {
-      triggerDownload(`gallery-leads-${stamp}.csv`, data, 'text/csv;charset=utf-8;');
+  const handleSaveDetails = async () => {
+    if (!selectedLead || isSavingDetail) return;
+    setIsSavingDetail(true);
+    setDetailError('');
+    try {
+      const provider = getRepositoryProvider();
+      const updated = await provider.inquiries.update(selectedLead.id, {
+        status: detailStatus,
+        internalNotes: detailInternalNotes,
+      });
+      setLeads((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      setSelectedLead(updated);
+      setDetailStatus(updated.status);
+      setDetailInternalNotes(updated.internalNotes ?? '');
+    } catch (err) {
+      setDetailError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to save CRM updates.'
+      );
+    } finally {
+      setIsSavingDetail(false);
+    }
+  };
+
+  const handleExport = async (format: 'json' | 'csv') => {
+    if (isExporting) return;
+    setIsExporting(true);
+    setError('');
+    try {
+      const provider = getRepositoryProvider();
+      const data = await provider.inquiries.exportLeads(format);
+      const stamp = new Date().toISOString().slice(0, 10);
+      if (format === 'json') {
+        triggerDownload(`gallery-leads-${stamp}.json`, data, 'application/json');
+      } else {
+        triggerDownload(`gallery-leads-${stamp}.csv`, data, 'text/csv;charset=utf-8;');
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message ? err.message : 'Failed to export inquiry records.'
+      );
+    } finally {
+      setIsExporting(false);
     }
   };
 
@@ -52,19 +161,30 @@ export function LeadsManager() {
             Every WhatsApp acquisition and commission inquiry saved with full quotation details.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => handleExport('csv')}
-            className="inline-flex items-center gap-1.5 border border-[#E7E3DC] bg-white px-3.5 py-2 text-xs font-medium tracking-[0.12em] uppercase hover:border-[#18181B]"
+            onClick={() => void loadLeads()}
+            disabled={isLoading}
+            className="inline-flex items-center gap-1.5 border border-[#E7E3DC] bg-white px-3.5 py-2 text-xs font-medium tracking-[0.12em] uppercase hover:border-[#18181B] disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleExport('csv')}
+            disabled={isExporting || isLoading}
+            className="inline-flex items-center gap-1.5 border border-[#E7E3DC] bg-white px-3.5 py-2 text-xs font-medium tracking-[0.12em] uppercase hover:border-[#18181B] disabled:opacity-60"
           >
             <Download className="h-3.5 w-3.5" />
             Export CSV
           </button>
           <button
             type="button"
-            onClick={() => handleExport('json')}
-            className="inline-flex items-center gap-1.5 border border-[#18181B] bg-[#18181B] px-3.5 py-2 text-xs font-medium tracking-[0.12em] text-[#FAF9F6] uppercase hover:bg-[#B08D57]"
+            onClick={() => void handleExport('json')}
+            disabled={isExporting || isLoading}
+            className="inline-flex items-center gap-1.5 border border-[#18181B] bg-[#18181B] px-3.5 py-2 text-xs font-medium tracking-[0.12em] text-[#FAF9F6] uppercase hover:bg-[#B08D57] disabled:opacity-60"
           >
             <Download className="h-3.5 w-3.5" />
             Export JSON
@@ -72,7 +192,27 @@ export function LeadsManager() {
         </div>
       </div>
 
-      {leads.length === 0 ? (
+      {error && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-[#B94E35] bg-white px-4 py-3 text-xs text-[#B94E35]"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void loadLeads()}
+            className="border border-[#B94E35] px-3 py-1 text-[11px] font-medium uppercase hover:bg-[#B94E35] hover:text-white"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {isLoading ? (
+        <div className="border border-[#E7E3DC] bg-white p-10 text-center text-sm text-[#77716A]">
+          Loading customer inquiries...
+        </div>
+      ) : leads.length === 0 ? (
         <div className="border border-[#E7E3DC] bg-white p-10 text-center text-sm text-[#77716A]">
           No customer inquiries recorded yet. Inquiries submitted from any artwork page or the
           Commission page will appear here.
@@ -89,13 +229,9 @@ export function LeadsManager() {
                     <p className="text-[#77716A]">{lead.phone}</p>
                   </div>
                   <span
-                    className={`shrink-0 border px-2 py-0.5 text-[10px] tracking-[0.12em] uppercase ${
-                      lead.status === 'contacted'
-                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                        : 'border-[#B08D57]/50 bg-[#FAF9F6] text-[#8C6D3F]'
-                    }`}
+                    className={`shrink-0 border px-2 py-0.5 text-[10px] tracking-[0.12em] uppercase ${getStatusBadgeClass(lead.status)}`}
                   >
-                    {lead.status}
+                    {LEAD_STATUS_LABELS[lead.status]}
                   </span>
                 </div>
                 <div className="border-t border-[#E7E3DC] pt-2">
@@ -105,17 +241,22 @@ export function LeadsManager() {
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => handleStatusToggle(lead)}
-                    className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1 border border-[#E7E3DC] px-3 py-1.5 text-[11px] hover:border-[#18181B]"
+                  <select
+                    aria-label={`Status for ${lead.customerName}`}
+                    value={lead.status}
+                    disabled={updatingId === lead.id}
+                    onChange={(e) => void handleStatusChange(lead, e.target.value as LeadStatus)}
+                    className="min-h-[38px] flex-1 border border-[#E7E3DC] bg-white px-2.5 py-1.5 text-[11px] text-[#18181B]"
                   >
-                    <Check className="h-3 w-3" />
-                    {lead.status === 'new' ? 'Mark Contacted' : 'Mark New'}
-                  </button>
+                    {ALL_LEAD_STATUSES.map((statusOption) => (
+                      <option key={statusOption} value={statusOption}>
+                        {LEAD_STATUS_LABELS[statusOption]}
+                      </option>
+                    ))}
+                  </select>
                   <button
                     type="button"
-                    onClick={() => setSelectedLead(lead)}
+                    onClick={() => openDetailsModal(lead)}
                     className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1 border border-[#E7E3DC] px-3 py-1.5 text-[11px] hover:border-[#18181B]"
                   >
                     <Eye className="h-3 w-3" />
@@ -128,81 +269,86 @@ export function LeadsManager() {
 
           {/* Desktop & Tablet Table (>= md) */}
           <div className="hidden overflow-x-auto border border-[#E7E3DC] bg-white md:block">
-          <table className="w-full min-w-[760px] text-left text-xs">
-            <thead className="border-b border-[#E7E3DC] bg-[#FAF9F6] text-[11px] tracking-[0.14em] text-[#77716A] uppercase">
-              <tr>
-                <th className="px-4 py-3 font-medium">Collector</th>
-                <th className="px-4 py-3 font-medium">Artwork</th>
-                <th className="px-4 py-3 font-medium">Selected Frame</th>
-                <th className="px-4 py-3 font-medium">Total</th>
-                <th className="px-4 py-3 font-medium">Date</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 text-right font-medium">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E7E3DC]">
-              {leads.map((lead) => (
-                <tr key={lead.id} className="hover:bg-[#FAF9F6]/60">
-                  <td className="px-4 py-3.5">
-                    <p className="font-medium text-[#18181B]">{lead.customerName}</p>
-                    <p className="text-[#77716A]">{lead.phone}</p>
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <p className="font-medium text-[#18181B]">{lead.artworkTitle}</p>
-                    <p className="text-[#77716A]">
-                      {lead.printSize ? lead.printSize : lead.artworkDimensions}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3.5 text-[#18181B]">
-                    {lead.selectedFrameName}
-                    <span className="block text-[11px] text-[#77716A]">{lead.selectedFrameSKU}</span>
-                  </td>
-                  <td className="px-4 py-3.5 font-medium text-[#18181B]">
-                    {formatINR(lead.totalPriceINR)}
-                  </td>
-                  <td className="px-4 py-3.5 text-[#77716A]">
-                    {new Date(lead.createdAt).toLocaleDateString('en-IN', {
-                      day: '2-digit',
-                      month: 'short',
-                      year: 'numeric',
-                    })}
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <span
-                      className={`inline-block border px-2 py-0.5 text-[10px] tracking-[0.12em] uppercase ${
-                        lead.status === 'contacted'
-                          ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                          : 'border-[#B08D57]/50 bg-[#FAF9F6] text-[#8C6D3F]'
-                      }`}
-                    >
-                      {lead.status}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3.5 text-right">
-                    <div className="inline-flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleStatusToggle(lead)}
-                        className="inline-flex items-center gap-1 border border-[#E7E3DC] px-2.5 py-1 text-[11px] hover:border-[#18181B]"
-                      >
-                        <Check className="h-3 w-3" />
-                        {lead.status === 'new' ? 'Mark Contacted' : 'Mark New'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedLead(lead)}
-                        className="inline-flex items-center gap-1 border border-[#E7E3DC] px-2.5 py-1 text-[11px] hover:border-[#18181B]"
-                      >
-                        <Eye className="h-3 w-3" />
-                        Details
-                      </button>
-                    </div>
-                  </td>
+            <table className="w-full min-w-[760px] text-left text-xs">
+              <thead className="border-b border-[#E7E3DC] bg-[#FAF9F6] text-[11px] tracking-[0.14em] text-[#77716A] uppercase">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Collector</th>
+                  <th className="px-4 py-3 font-medium">Artwork</th>
+                  <th className="px-4 py-3 font-medium">Selected Frame</th>
+                  <th className="px-4 py-3 font-medium">Total</th>
+                  <th className="px-4 py-3 font-medium">Date</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 text-right font-medium">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-[#E7E3DC]">
+                {leads.map((lead) => (
+                  <tr key={lead.id} className="hover:bg-[#FAF9F6]/60">
+                    <td className="px-4 py-3.5">
+                      <p className="font-medium text-[#18181B]">{lead.customerName}</p>
+                      <p className="text-[#77716A]">{lead.phone}</p>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <p className="font-medium text-[#18181B]">{lead.artworkTitle}</p>
+                      <p className="text-[#77716A]">
+                        {lead.printSize ? lead.printSize : lead.artworkDimensions}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3.5 text-[#18181B]">
+                      {lead.selectedFrameName}
+                      <span className="block text-[11px] text-[#77716A]">
+                        {lead.selectedFrameSKU}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3.5 font-medium text-[#18181B]">
+                      {formatINR(lead.totalPriceINR)}
+                    </td>
+                    <td className="px-4 py-3.5 text-[#77716A]">
+                      {new Date(lead.createdAt).toLocaleDateString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span
+                        className={`inline-block border px-2 py-0.5 text-[10px] tracking-[0.12em] uppercase ${getStatusBadgeClass(lead.status)}`}
+                      >
+                        {LEAD_STATUS_LABELS[lead.status]}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3.5 text-right">
+                      <div className="inline-flex items-center gap-2">
+                        <select
+                          aria-label={`Change status for ${lead.customerName}`}
+                          value={lead.status}
+                          disabled={updatingId === lead.id}
+                          onChange={(e) =>
+                            void handleStatusChange(lead, e.target.value as LeadStatus)
+                          }
+                          className="border border-[#E7E3DC] bg-white px-2.5 py-1 text-[11px] text-[#18181B] hover:border-[#18181B] disabled:opacity-60"
+                        >
+                          {ALL_LEAD_STATUSES.map((statusOption) => (
+                            <option key={statusOption} value={statusOption}>
+                              {LEAD_STATUS_LABELS[statusOption]}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => openDetailsModal(lead)}
+                          className="inline-flex items-center gap-1 border border-[#E7E3DC] px-2.5 py-1 text-[11px] hover:border-[#18181B]"
+                        >
+                          <Eye className="h-3 w-3" />
+                          Details
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </>
       )}
 
@@ -221,7 +367,7 @@ export function LeadsManager() {
             <div className="flex items-start justify-between border-b border-[#E7E3DC] pb-3">
               <div>
                 <p className="text-[11px] tracking-[0.16em] text-[#B08D57] uppercase">
-                  Lead {selectedLead.id}
+                  Lead {selectedLead.inquiryNumber || selectedLead.id}
                 </p>
                 <h3 className="font-editorial mt-1 text-2xl text-[#18181B]">
                   {selectedLead.customerName}
@@ -231,7 +377,7 @@ export function LeadsManager() {
                 type="button"
                 onClick={() => setSelectedLead(null)}
                 aria-label="Close lead details"
-                className="min-h-[38px] min-w-[38px] flex items-center justify-center p-1 text-[#77716A] hover:text-[#18181B]"
+                className="flex min-h-[38px] min-w-[38px] items-center justify-center p-1 text-[#77716A] hover:text-[#18181B]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -287,13 +433,65 @@ export function LeadsManager() {
               </div>
               {selectedLead.notes && (
                 <div className="border-t border-[#E7E3DC] pt-2">
-                  <dt className="text-[#77716A]">Notes</dt>
+                  <dt className="text-[#77716A]">Customer Message</dt>
                   <dd className="mt-1 whitespace-pre-wrap text-[#18181B]">
                     {selectedLead.notes}
                   </dd>
                 </div>
               )}
             </dl>
+
+            <div className="mt-5 space-y-3 border-t border-[#E7E3DC] pt-4 text-xs">
+              {detailError && (
+                <p role="alert" className="border-l-2 border-[#B94E35] bg-[#FAF9F6] px-3 py-2 text-[#B94E35]">
+                  {detailError}
+                </p>
+              )}
+              <div>
+                <label
+                  htmlFor="detail-crm-status"
+                  className="block font-medium text-[#77716A]"
+                >
+                  CRM Status
+                </label>
+                <select
+                  id="detail-crm-status"
+                  value={detailStatus}
+                  onChange={(e) => setDetailStatus(e.target.value as LeadStatus)}
+                  className="mt-1 w-full border border-[#E7E3DC] bg-white px-3 py-2 text-xs text-[#18181B]"
+                >
+                  {ALL_LEAD_STATUSES.map((statusOption) => (
+                    <option key={statusOption} value={statusOption}>
+                      {LEAD_STATUS_LABELS[statusOption]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label
+                  htmlFor="detail-internal-notes"
+                  className="block font-medium text-[#77716A]"
+                >
+                  Admin Internal Notes (Private — never exposed publicly)
+                </label>
+                <textarea
+                  id="detail-internal-notes"
+                  rows={3}
+                  value={detailInternalNotes}
+                  onChange={(e) => setDetailInternalNotes(e.target.value)}
+                  placeholder="Private artist follow-up notes, quotation terms, or shipping discussion..."
+                  className="mt-1 w-full border border-[#E7E3DC] bg-white px-3 py-2 text-xs text-[#18181B]"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleSaveDetails()}
+                disabled={isSavingDetail}
+                className="w-full bg-[#18181B] px-4 py-2.5 text-xs font-medium tracking-[0.14em] text-[#FAF9F6] uppercase hover:bg-[#B08D57] disabled:opacity-60"
+              >
+                {isSavingDetail ? 'Saving CRM Updates...' : 'Save CRM Changes'}
+              </button>
+            </div>
           </div>
         </div>
       )}

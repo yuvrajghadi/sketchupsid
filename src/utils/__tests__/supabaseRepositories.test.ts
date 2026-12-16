@@ -45,6 +45,7 @@ interface MockResponse {
 function createMockSupabaseClient(options: {
   fromHandler: (table: string, state: { op: string; payload?: unknown; filters: Array<[string, unknown]> }) => Promise<MockResponse> | MockResponse;
   rpcHandler?: (fn: string, params?: Record<string, unknown>) => Promise<MockResponse> | MockResponse;
+  functionsInvokeHandler?: (fn: string, opts?: { body?: unknown }) => Promise<MockResponse> | MockResponse;
   authOverrides?: Partial<{
     signInWithPassword: () => Promise<unknown>;
     signOut: () => Promise<unknown>;
@@ -113,8 +114,17 @@ function createMockSupabaseClient(options: {
     getSession: options.authOverrides?.getSession ?? vi.fn().mockResolvedValue({ data: { session: null }, error: null }),
   };
 
+  const functions = {
+    invoke: async (fn: string, opts?: { body?: unknown }) => {
+      if (options.functionsInvokeHandler) {
+        return options.functionsInvokeHandler(fn, opts);
+      }
+      return { data: null, error: null };
+    },
+  };
+
   return {
-    client: { from, rpc, auth } as unknown as SupabaseClient,
+    client: { from, rpc, auth, functions } as unknown as SupabaseClient,
     rpcCalls,
     queryCalls,
   };
@@ -477,7 +487,7 @@ describe('Phase 4.2B (Unit / Mocked): Supabase Repository CRUD, RPCs, RLS & Auth
     expect(queryCalls.map((q) => q.table)).not.toContain('artwork_images');
   });
 
-  it('maps PostgreSQL RLS violation 42501 into RepositoryError(UNAUTHORIZED)', async () => {
+  it('maps PostgreSQL RLS violation 42501 on admin inquiry update into RepositoryError(UNAUTHORIZED)', async () => {
     const { client } = createMockSupabaseClient({
       fromHandler: () => ({
         data: null,
@@ -490,36 +500,7 @@ describe('Phase 4.2B (Unit / Mocked): Supabase Repository CRUD, RPCs, RLS & Auth
 
     const provider = createSupabaseRepositoryProvider(client);
     await expect(
-      provider.inquiries.create({
-        artworkId: 'art-1',
-        artworkTitle: 'Test Work',
-        artworkDimensions: '12 x 16 in',
-        inquiryType: 'acquisition',
-        customerName: 'Rohan',
-        phone: '+91 98200 12345',
-        email: '',
-        selectedFrameSKU: 'UNFRAMED',
-        selectedFrameName: 'No Frame',
-        matboardWidth: 0,
-        matboardColor: 'museum-white',
-        glazing: 'none',
-        priceBreakdown: {
-          artworkBasePriceINR: 5000,
-          perimeterFeet: 0,
-          billedPerimeterFeet: 0,
-          frameCostINR: 0,
-          matAreaSqFt: 0,
-          matCostINR: 0,
-          glazingAreaSqFt: 0,
-          glazingCostINR: 0,
-          outerWidthInches: 12,
-          outerHeightInches: 16,
-          framingSubtotalINR: 0,
-          totalPriceINR: 5000,
-        },
-        totalPriceINR: 5000,
-        notes: 'Test note',
-      })
+      provider.inquiries.updateStatus('11111111-1111-4111-8111-111111111111', 'contacted')
     ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
   });
 

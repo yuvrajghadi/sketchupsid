@@ -3,8 +3,16 @@ import { AlertCircle, CheckCircle2, MessageCircle, X } from 'lucide-react';
 import type { Artwork } from '../../types/artwork';
 import type { FrameMolding, PriceBreakdown } from '../../types/framing';
 import type { CustomerLead } from '../../types/lead';
-import { buildWhatsAppUrl, leadService } from '../../services/leadService';
+import { getRepositoryProvider } from '../../repositories';
+import { buildWhatsAppUrl } from '../../services/leadService';
 import { formatDimensions, formatINR } from '../../utils/formatCurrency';
+
+function createInquiryIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `inq-${crypto.randomUUID()}`;
+  }
+  return `inq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 interface InquiryModalProps {
   isOpen: boolean;
@@ -80,8 +88,10 @@ export function InquiryModal({
   const [email, setEmail] = useState(initialDraft.email);
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [savedLead, setSavedLead] = useState<CustomerLead | null>(null);
   const [waUrl, setWaUrl] = useState<string | null>(null);
+  const idempotencyKeyRef = useRef<string>(createInquiryIdempotencyKey());
   const wasOpenRef = useRef(isOpen);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -92,6 +102,8 @@ export function InquiryModal({
     setWaUrl(null);
     setError('');
     setNotes('');
+    setIsSubmitting(false);
+    idempotencyKeyRef.current = createInquiryIdempotencyKey();
   }, [artwork.id]);
 
   useEffect(() => {
@@ -104,6 +116,8 @@ export function InquiryModal({
       setWaUrl(null);
       setError('');
       setNotes('');
+      setIsSubmitting(false);
+      idempotencyKeyRef.current = createInquiryIdempotencyKey();
     }
     wasOpenRef.current = isOpen;
   }, [isOpen]);
@@ -153,43 +167,64 @@ export function InquiryModal({
     writeInquiryDraft(nextDraft);
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+
     if (!customerName.trim()) {
       setError('Please enter your name.');
       return;
     }
-    if (phone.replace(/[^\d]/g, '').length < 7) {
+    const phoneDigits = phone.replace(/[^\d]/g, '');
+    if (phoneDigits.length < 7) {
       setError('Please enter a valid phone or WhatsApp number (at least 7 digits).');
       return;
     }
+    if (phoneDigits.length > 15) {
+      setError('Please enter a valid phone or WhatsApp number (no more than 15 digits).');
+      return;
+    }
     setError('');
+    setIsSubmitting(true);
 
-    const lead = leadService.submitInquiry({
-      customerName: customerName.trim(),
-      phone: phone.trim(),
-      email: email.trim(),
-      notes: notes.trim(),
-      inquiryType: isSold ? 'commission_or_print' : 'acquisition',
-      artworkId: artwork.id,
-      artworkTitle: artwork.title,
-      artworkDimensions: formatDimensions(artWidthInches, artHeightInches, artwork.depthInches),
-      selectedFrameSKU: selectedFrame ? selectedFrame.sku : 'UNFRAMED',
-      selectedFrameName: selectedFrame ? selectedFrame.name : 'No Frame (Unframed)',
-      matboardWidth: effectiveMat,
-      matboardColor: effectiveMat > 0 ? matboardColorLabel : 'None',
-      glazing: selectedFrame ? glazingLabel : 'None',
-      printSize: selectedPrintLabel,
-      priceBreakdown: breakdown,
-      totalPriceINR: breakdown.totalPriceINR,
-    });
+    try {
+      const provider = getRepositoryProvider();
+      const lead = await provider.inquiries.create({
+        customerName: customerName.trim(),
+        phone: phone.trim(),
+        email: email.trim(),
+        notes: notes.trim(),
+        inquiryType: isSold ? 'commission_or_print' : 'acquisition',
+        artworkId: artwork.id,
+        artworkTitle: artwork.title,
+        artworkDimensions: formatDimensions(artWidthInches, artHeightInches, artwork.depthInches),
+        selectedFrameSKU: selectedFrame ? selectedFrame.sku : 'UNFRAMED',
+        selectedFrameName: selectedFrame ? selectedFrame.name : 'No Frame (Unframed)',
+        matboardWidth: effectiveMat,
+        matboardColor: effectiveMat > 0 ? matboardColorLabel : 'None',
+        glazing: selectedFrame ? glazingLabel : 'None',
+        printSize: selectedPrintLabel,
+        priceBreakdown: breakdown,
+        totalPriceINR: breakdown.totalPriceINR,
+        idempotencyKey: idempotencyKeyRef.current,
+      });
 
-    const url = buildWhatsAppUrl(whatsappNumber, lead);
-    setSavedLead(lead);
-    setWaUrl(url);
+      const url = buildWhatsAppUrl(whatsappNumber, lead);
+      setSavedLead(lead);
+      setWaUrl(url);
+      idempotencyKeyRef.current = createInquiryIdempotencyKey();
 
-    if (url) {
-      window.open(url, '_blank', 'noopener,noreferrer');
+      if (url && typeof window !== 'undefined' && typeof window.open === 'function') {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to save your inquiry right now. Please try again.'
+      );
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -326,7 +361,8 @@ export function InquiryModal({
               <div className="text-sm">
                 <p className="font-medium text-[#171717]">Inquiry &amp; Quotation Saved</p>
                 <p className="mt-1 font-mono text-xs text-[#171717]/70">
-                  Reference ID: <span className="text-[#171717]">{savedLead.id}</span>
+                  Reference ID:{' '}
+                  <span className="text-[#171717]">{savedLead.inquiryNumber || savedLead.id}</span>
                 </p>
               </div>
             </div>
@@ -448,10 +484,11 @@ export function InquiryModal({
 
             <button
               type="submit"
-              className="flex w-full items-center justify-center gap-2 bg-[#171717] px-5 py-3.5 font-mono text-[11px] font-medium tracking-[0.18em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#B94E35]"
+              disabled={isSubmitting}
+              className="flex w-full items-center justify-center gap-2 bg-[#171717] px-5 py-3.5 font-mono text-[11px] font-medium tracking-[0.18em] text-[#F4EBDD] uppercase transition-colors hover:bg-[#B94E35] disabled:cursor-not-allowed disabled:opacity-60"
             >
               <MessageCircle className="h-4 w-4" />
-              Save Inquiry &amp; Proceed to WhatsApp
+              {isSubmitting ? 'Saving Inquiry...' : 'Save Inquiry & Proceed to WhatsApp'}
             </button>
           </form>
         )}

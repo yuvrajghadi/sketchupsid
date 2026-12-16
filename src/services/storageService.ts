@@ -34,6 +34,10 @@ export interface GalleryRepository {
   getLeads(): CustomerLead[];
   saveLead(input: LeadCreateInput): CustomerLead;
   updateLeadStatus(id: string, status: LeadStatus): CustomerLead | null;
+  updateLead?(
+    id: string,
+    patch: { status?: LeadStatus; internalNotes?: string }
+  ): CustomerLead | null;
   exportLeads(format: 'json' | 'csv'): string;
   getArtistSettings(): ArtistSettings;
   updateArtistSettings(patch: Partial<ArtistSettings>): ArtistSettings;
@@ -455,10 +459,19 @@ export function getLeads(): CustomerLead[] {
 
 export function saveLead(input: LeadCreateInput): CustomerLead {
   const leads = getLeads();
+  if (input.idempotencyKey) {
+    const existing = leads.find((l) => l.idempotencyKey === input.idempotencyKey);
+    if (existing) {
+      return existing;
+    }
+  }
+  const now = new Date().toISOString();
   const newLead: CustomerLead = {
     ...input,
     id: generateId('lead'),
-    createdAt: new Date().toISOString(),
+    createdAt: now,
+    updatedAt: now,
+    internalNotes: '',
     status: 'new',
   };
   const next = [newLead, ...leads];
@@ -466,20 +479,34 @@ export function saveLead(input: LeadCreateInput): CustomerLead {
   return newLead;
 }
 
-export function updateLeadStatus(id: string, status: LeadStatus): CustomerLead | null {
+export function updateLead(
+  id: string,
+  patch: { status?: LeadStatus; internalNotes?: string }
+): CustomerLead | null {
   const leads = getLeads();
   const idx = leads.findIndex((l) => l.id === id);
   if (idx === -1) return null;
 
-  const updated: CustomerLead = { ...leads[idx], status };
+  const existing = leads[idx];
+  const updated: CustomerLead = {
+    ...existing,
+    ...(patch.status !== undefined ? { status: patch.status } : {}),
+    ...(patch.internalNotes !== undefined ? { internalNotes: patch.internalNotes } : {}),
+    updatedAt: new Date().toISOString(),
+  };
   const next = [...leads];
   next[idx] = updated;
   writeRaw(STORAGE_KEYS.LEADS, JSON.stringify(next));
   return updated;
 }
 
+export function updateLeadStatus(id: string, status: LeadStatus): CustomerLead | null {
+  return updateLead(id, { status });
+}
+
 function escapeCsvCell(value: string | number | undefined): string {
-  const str = value === undefined ? '' : String(value);
+  const raw = value === undefined ? '' : String(value);
+  const str = /^[=@\t\r]|^[+-](?!\d+[\d\s()-]*$)/.test(raw) ? `'${raw}` : raw;
   if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -819,6 +846,7 @@ export const storageRepository: GalleryRepository = {
   getLeads,
   saveLead,
   updateLeadStatus,
+  updateLead,
   exportLeads,
   getArtistSettings,
   updateArtistSettings,

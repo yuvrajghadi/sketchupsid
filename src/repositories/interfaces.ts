@@ -69,7 +69,7 @@ export interface JournalRepository
   unpublish(id: string): Promise<JournalEntry>;
 }
 
-export type InquiryUpdateInput = Partial<Pick<CustomerLead, 'status' | 'notes'>>;
+export type InquiryUpdateInput = Partial<Pick<CustomerLead, 'status' | 'internalNotes'>>;
 
 export interface InquiryRepository
   extends BaseCrudRepository<CustomerLead, LeadCreateInput, InquiryUpdateInput> {

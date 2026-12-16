@@ -1,7 +1,20 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { filterAndSortArtworks } from '../../services/artworkService';
 import { filterCompatibleFrames } from '../../services/frameService';
-import { createConflictError, createNotFoundError, createValidationError } from '../errors';
+import {
+  ALL_LEAD_STATUSES,
+  type CustomerLead,
+  type LeadCreateInput,
+  type LeadStatus,
+} from '../../types/lead';
+import {
+  createConflictError,
+  createNetworkError,
+  createNotFoundError,
+  createRateLimitError,
+  createUnauthorizedError,
+  createValidationError,
+} from '../errors';
 import type {
   ArtworkRepository,
   FrameRepository,
@@ -16,7 +29,6 @@ import type {
   ArtworkFilterOptions,
   ArtworkUpdateInput,
   ArtistSettings,
-  CustomerLead,
   FrameCreateInput,
   FrameMolding,
   FrameUpdateInput,
@@ -24,8 +36,6 @@ import type {
   JournalEntry,
   JournalListOptions,
   JournalUpdateInput,
-  LeadCreateInput,
-  LeadStatus,
 } from '../types';
 import { mapSupabaseError } from './supabaseErrorHelper';
 import { SupabaseStorageRepository } from './supabaseStorageRepository';
@@ -47,9 +57,10 @@ import {
   mapJournalCreateToDb,
   mapJournalPatchToDb,
   mapJournalRowToDomain,
-  mapLeadCreateToDbInquiry,
+  mapLeadCreateToSubmissionPayload,
   mapSettingsPatchToDb,
   mapSettingsRowToDomain,
+  normalizeInquiryArtworkUuid,
 } from './supabaseMappers';
 
 function slugifyTitle(title: string): string {
@@ -64,7 +75,8 @@ function slugifyTitle(title: string): string {
 }
 
 function escapeCsvCell(value: string | number | undefined): string {
-  const text = String(value ?? '');
+  const raw = String(value ?? '');
+  const text = /^[=@\t\r]|^[+-](?!\d+[\d\s()-]*$)/.test(raw) ? `'${raw}` : raw;
   if (/[",\n\r]/.test(text)) {
     return `"${text.replace(/"/g, '""')}"`;
   }
@@ -633,26 +645,95 @@ export class SupabaseInquiryRepository implements InquiryRepository {
       throw createValidationError('Customer name is required.');
     }
     const digits = input.phone.replace(/[^\d]/g, '');
-    if (digits.length < 7) {
-      throw createValidationError('Phone number must contain at least 7 digits.');
+    if (digits.length < 7 || digits.length > 15) {
+      throw createValidationError('Phone number must contain between 7 and 15 digits.');
     }
 
-    const inquiryNumber = `INQ-${Date.now().toString(36).toUpperCase()}`;
-    try {
-      // RLS blocks anonymous direct inserts cleanly with UNAUTHORIZED (public visitors use Edge Function in Phase 4.3).
-      const { data, error } = await this.client
-        .from('customer_inquiries')
-        .insert(mapLeadCreateToDbInquiry(input, inquiryNumber))
-        .select('*')
-        .single();
+    const artworkUuid = normalizeInquiryArtworkUuid(input.artworkId);
+    const payload = mapLeadCreateToSubmissionPayload(input);
 
-      if (error) throw mapSupabaseError(error, 'Failed to create inquiry.');
-      const mapped = mapInquiryRowToDomain(data as DbInquiryRow);
+    try {
+      const { data, error } = await this.client.functions.invoke('submit-inquiry', {
+        body: payload,
+      });
+
+      if (error) {
+        const edgeErr = error as {
+          name?: string;
+          message?: string;
+          context?: Response;
+        };
+
+        if (edgeErr.name === 'FunctionsFetchError') {
+          throw createNetworkError(
+            edgeErr.message || 'Unable to reach inquiry submission endpoint.'
+          );
+        }
+
+        if (edgeErr.context && typeof edgeErr.context.json === 'function') {
+          const status = edgeErr.context.status;
+          let errPayload: { error?: string; code?: string } = {};
+          try {
+            errPayload = (await edgeErr.context.clone().json()) as {
+              error?: string;
+              code?: string;
+            };
+          } catch {
+            // Fallback cleanly to outer message
+          }
+          const msg = errPayload.error || edgeErr.message || 'Failed to submit inquiry.';
+          if (status === 429 || errPayload.code === 'RATE_LIMITED') {
+            const retryAfterRaw = edgeErr.context.headers?.get('Retry-After');
+            const retryAfter = retryAfterRaw ? Number(retryAfterRaw) : undefined;
+            throw createRateLimitError(
+              msg,
+              Number.isFinite(retryAfter) ? retryAfter : undefined
+            );
+          }
+          if (status === 404) {
+            throw createNotFoundError('Artwork', artworkUuid ?? 'unknown');
+          }
+          if (status === 401 || status === 403) {
+            throw createUnauthorizedError(msg);
+          }
+          if (status === 400 || status === 415 || status === 422) {
+            throw createValidationError(msg);
+          }
+          throw mapSupabaseError({ status, code: errPayload.code, message: msg }, msg);
+        }
+
+        throw mapSupabaseError(error, 'Failed to submit inquiry.');
+      }
+
+      const res = (data ?? {}) as {
+        id?: string;
+        inquiryNumber?: string;
+        status?: LeadStatus;
+        createdAt?: string;
+        updatedAt?: string;
+      };
+
+      if (!res.id) {
+        throw mapSupabaseError(new Error('Missing inquiry ID from submit-inquiry response.'), 'Failed to submit inquiry.');
+      }
+
       return {
-        ...mapped,
+        id: res.id,
+        inquiryNumber: res.inquiryNumber,
+        createdAt: res.createdAt ?? new Date().toISOString(),
+        updatedAt: res.updatedAt ?? res.createdAt ?? new Date().toISOString(),
         customerName: input.customerName.trim(),
         phone: input.phone.trim(),
         email: input.email.trim(),
+        notes: input.notes?.trim() || `Inquiry for ${input.artworkTitle}`,
+        internalNotes: '',
+        inquiryType: input.inquiryType,
+        artworkId: artworkUuid ?? (input.inquiryType === 'commission_or_print' ? 'commission-custom' : 'general-inquiry'),
+        artworkTitle: input.artworkTitle,
+        artworkDimensions: input.artworkDimensions,
+        mediumRequest: input.mediumRequest,
+        requestedWidth: input.requestedWidth,
+        requestedHeight: input.requestedHeight,
         selectedFrameSKU: input.selectedFrameSKU,
         selectedFrameName: input.selectedFrameName,
         matboardWidth: input.matboardWidth,
@@ -661,16 +742,33 @@ export class SupabaseInquiryRepository implements InquiryRepository {
         printSize: input.printSize,
         priceBreakdown: input.priceBreakdown,
         totalPriceINR: input.totalPriceINR,
+        status:
+          res.status && (ALL_LEAD_STATUSES as readonly string[]).includes(res.status)
+            ? res.status
+            : 'new',
       };
     } catch (err) {
-      throw mapSupabaseError(err, 'Failed to create inquiry.');
+      throw mapSupabaseError(err, 'Failed to submit inquiry.');
     }
   }
 
   async update(id: string, patch: InquiryUpdateInput): Promise<CustomerLead> {
     const dbPatch: Record<string, unknown> = {};
-    if (patch.status !== undefined) dbPatch.status = patch.status;
-    if (patch.notes !== undefined) dbPatch.internal_notes = patch.notes;
+    if (patch.status !== undefined) {
+      if (!(ALL_LEAD_STATUSES as readonly string[]).includes(patch.status)) {
+        throw createValidationError(`Invalid inquiry status: ${patch.status}`);
+      }
+      dbPatch.status = patch.status;
+    }
+    if (patch.internalNotes !== undefined) {
+      dbPatch.internal_notes = patch.internalNotes;
+    }
+
+    if (Object.keys(dbPatch).length === 0) {
+      const existing = await this.getById(id);
+      if (!existing) throw createNotFoundError('CustomerLead', id);
+      return existing;
+    }
 
     try {
       const { data, error } = await this.client
@@ -701,7 +799,9 @@ export class SupabaseInquiryRepository implements InquiryRepository {
     }
     const headers = [
       'ID',
+      'InquiryNumber',
       'Date',
+      'UpdatedAt',
       'Status',
       'InquiryType',
       'CustomerName',
@@ -709,12 +809,15 @@ export class SupabaseInquiryRepository implements InquiryRepository {
       'Email',
       'Artwork',
       'TotalINR',
-      'Notes',
+      'CustomerNotes',
+      'InternalNotes',
     ];
     const rows = leads.map((lead) =>
       [
         lead.id,
+        lead.inquiryNumber ?? '',
         lead.createdAt,
+        lead.updatedAt ?? lead.createdAt,
         lead.status,
         lead.inquiryType,
         lead.customerName,
@@ -723,11 +826,12 @@ export class SupabaseInquiryRepository implements InquiryRepository {
         lead.artworkTitle,
         lead.totalPriceINR,
         lead.notes,
+        lead.internalNotes ?? '',
       ]
         .map(escapeCsvCell)
         .join(',')
     );
-    return [headers.join(','), ...rows].join('\n');
+    return [headers.join(','), ...rows].join('\r\n');
   }
 
   async delete(): Promise<boolean> {

@@ -3,7 +3,6 @@ import { frameService } from '../../services/frameService';
 import { journalService } from '../../services/journalService';
 import { leadService } from '../../services/leadService';
 import { settingsService } from '../../services/settingsService';
-import { storageRepository } from '../../services/storageService';
 import {
   createConflictError,
   createNotFoundError,
@@ -351,8 +350,8 @@ export class LocalInquiryRepository implements InquiryRepository {
       throw createValidationError('Customer name is required.');
     }
     const digits = input.phone.replace(/[^\d]/g, '');
-    if (digits.length < 7) {
-      throw createValidationError('Phone number must contain at least 7 digits.');
+    if (digits.length < 7 || digits.length > 15) {
+      throw createValidationError('Phone number must contain between 7 and 15 digits.');
     }
     try {
       return leadService.submitInquiry(input);
@@ -363,17 +362,11 @@ export class LocalInquiryRepository implements InquiryRepository {
 
   async update(id: string, patch: InquiryUpdateInput): Promise<CustomerLead> {
     try {
-      const list = storageRepository.getLeads();
-      const target = list.find((l) => l.id === id);
-      if (!target) {
+      const updated = leadService.update(id, patch);
+      if (!updated) {
         throw createNotFoundError('CustomerLead', id);
       }
-      if (patch.status) {
-        const updated = leadService.setStatus(id, patch.status);
-        if (!updated) throw createNotFoundError('CustomerLead', id);
-        return updated;
-      }
-      return target;
+      return updated;
     } catch (err) {
       throw toRepositoryError(err, 'Failed to update inquiry.');
     }

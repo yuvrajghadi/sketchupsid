@@ -2,6 +2,7 @@ export type RepositoryErrorCode =
   | 'NOT_FOUND'
   | 'VALIDATION_ERROR'
   | 'UNAUTHORIZED'
+  | 'RATE_LIMITED'
   | 'NETWORK_ERROR'
   | 'CONFLICT'
   | 'UNEXPECTED_ERROR';
@@ -62,6 +63,16 @@ export function createConflictError(
   return new RepositoryError('CONFLICT', message, {
     status: 409,
     details,
+  });
+}
+
+export function createRateLimitError(
+  message = 'Too many requests. Please wait a few minutes and try again.',
+  retryAfterSeconds?: number
+): RepositoryError {
+  return new RepositoryError('RATE_LIMITED', message, {
+    status: 429,
+    details: retryAfterSeconds !== undefined ? { retryAfterSeconds } : undefined,
   });
 }
 

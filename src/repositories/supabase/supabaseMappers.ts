@@ -8,7 +8,8 @@ import type {
 } from '../../types/artwork';
 import type { FrameCreateInput, FrameMolding, FrameStyle, FrameUpdateInput, GrainPattern } from '../../types/framing';
 import type { JournalCreateInput, JournalEntry, JournalStatus, JournalUpdateInput } from '../../types/journal';
-import type { CustomerLead, InquiryType, LeadCreateInput, LeadStatus } from '../../types/lead';
+import { ALL_LEAD_STATUSES, type CustomerLead, type InquiryType, type LeadCreateInput, type LeadStatus } from '../../types/lead';
+import { createValidationError } from '../errors';
 import type { ArtistSettings } from '../../types/settings';
 import { inrToPaise, nullableInrToPaise, paiseToWholeInr } from '../../utils/money';
 import type {
@@ -504,9 +505,28 @@ export function mapJournalPatchToDb(patch: JournalUpdateInput): Record<string, u
   return mapped;
 }
 
+const INQUIRY_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function normalizeInquiryArtworkUuid(artworkId: string | null | undefined): string | null {
+  if (!artworkId) return null;
+  const trimmed = artworkId.trim();
+  if (!trimmed || trimmed === 'commission' || trimmed === 'commission-custom') {
+    return null;
+  }
+  if (!INQUIRY_UUID_REGEX.test(trimmed)) {
+    throw createValidationError('artworkId must be a valid artwork UUID or commission inquiry.');
+  }
+  return trimmed.toLowerCase();
+}
+
 export function mapInquiryRowToDomain(row: DbInquiryRow): CustomerLead {
   const config = row.inquiry_framing_configs?.[0];
   const snapshot = (config?.configuration_snapshot ?? {}) as Record<string, unknown>;
+  const estimatedPaise =
+    config?.estimated_total_paise !== null && config?.estimated_total_paise !== undefined
+      ? config.estimated_total_paise
+      : null;
+
   const emptyBreakdown = {
     artworkBasePriceINR: 0,
     perimeterFeet: 0,
@@ -519,27 +539,54 @@ export function mapInquiryRowToDomain(row: DbInquiryRow): CustomerLead {
     outerWidthInches: 0,
     outerHeightInches: 0,
     framingSubtotalINR: 0,
-    totalPriceINR: config?.estimated_total_paise ? paiseToWholeInr(config.estimated_total_paise) : 0,
+    totalPriceINR: estimatedPaise !== null ? paiseToWholeInr(estimatedPaise) : 0,
   };
 
   const inquiryType: InquiryType =
-    row.inquiry_type === 'commission' ? 'commission_or_print' : 'acquisition';
-  const leadStatus: LeadStatus = row.status === 'new' ? 'new' : 'contacted';
+    row.inquiry_type === 'commission'
+      ? 'commission_or_print'
+      : row.inquiry_type === 'general'
+        ? 'general'
+        : 'acquisition';
+
+  const leadStatus: LeadStatus = (ALL_LEAD_STATUSES as readonly string[]).includes(row.status)
+    ? (row.status as LeadStatus)
+    : 'new';
+
+  const fallbackArtworkId =
+    inquiryType === 'commission_or_print'
+      ? 'commission-custom'
+      : inquiryType === 'general'
+        ? 'general-inquiry'
+        : 'archived-artwork';
 
   return {
     id: row.id,
+    inquiryNumber: row.inquiry_number,
     createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    customerId: row.customer_id ?? undefined,
     customerName: row.customers?.full_name ?? '',
     phone: row.customers?.phone ?? '',
     email: row.customers?.email ?? '',
     notes: row.message,
+    internalNotes: row.internal_notes ?? '',
     inquiryType,
-    artworkId: row.artwork_id ?? 'commission',
+    artworkId: row.artwork_id ?? fallbackArtworkId,
     artworkTitle: row.subject ?? 'Artwork Inquiry',
     artworkDimensions:
       row.requested_width && row.requested_height
-        ? `${row.requested_width} × ${row.requested_height} in`
+        ? `${row.requested_width}" × ${row.requested_height}"`
         : String(snapshot.artworkDimensions ?? ''),
+    mediumRequest: row.medium_request ?? undefined,
+    requestedWidth:
+      row.requested_width !== null && row.requested_width !== undefined
+        ? toNumberOrZero(row.requested_width)
+        : undefined,
+    requestedHeight:
+      row.requested_height !== null && row.requested_height !== undefined
+        ? toNumberOrZero(row.requested_height)
+        : undefined,
     selectedFrameSKU: String(snapshot.selectedFrameSKU ?? 'UNFRAMED'),
     selectedFrameName: String(snapshot.selectedFrameName ?? 'No Frame'),
     matboardWidth: Number(snapshot.matboardWidth ?? 0),
@@ -548,23 +595,76 @@ export function mapInquiryRowToDomain(row: DbInquiryRow): CustomerLead {
     printSize: typeof snapshot.printSize === 'string' ? snapshot.printSize : undefined,
     priceBreakdown:
       (snapshot.priceBreakdown as CustomerLead['priceBreakdown'] | undefined) ?? emptyBreakdown,
-    totalPriceINR:
-      config?.estimated_total_paise !== null && config?.estimated_total_paise !== undefined
-        ? paiseToWholeInr(config.estimated_total_paise)
-        : 0,
+    totalPriceINR: estimatedPaise !== null ? paiseToWholeInr(estimatedPaise) : 0,
     status: leadStatus,
   };
 }
 
+export function mapLeadCreateToFramingSnapshot(input: LeadCreateInput): {
+  configurationSnapshot: Record<string, unknown>;
+  estimatedTotalPaise: number;
+} {
+  return {
+    configurationSnapshot: {
+      artworkDimensions: input.artworkDimensions,
+      selectedFrameSKU: input.selectedFrameSKU,
+      selectedFrameName: input.selectedFrameName,
+      matboardWidth: input.matboardWidth,
+      matboardColor: input.matboardColor,
+      glazing: input.glazing,
+      ...(input.printSize ? { printSize: input.printSize } : {}),
+      priceBreakdown: input.priceBreakdown,
+    },
+    estimatedTotalPaise: Math.max(0, inrToPaise(input.totalPriceINR)),
+  };
+}
+
 export function mapLeadCreateToDbInquiry(input: LeadCreateInput, inquiryNumber: string): Record<string, unknown> {
+  const artworkUuid = normalizeInquiryArtworkUuid(input.artworkId);
   return {
     inquiry_number: inquiryNumber,
-    inquiry_type: input.inquiryType === 'commission_or_print' ? 'commission' : 'artwork',
-    artwork_id: input.artworkId && input.artworkId !== 'commission' ? input.artworkId : null,
+    inquiry_type:
+      input.inquiryType === 'commission_or_print'
+        ? 'commission'
+        : input.inquiryType === 'general'
+          ? 'general'
+          : 'artwork',
+    artwork_id: artworkUuid,
     status: 'new',
     subject: input.artworkTitle,
     message: input.notes?.trim() || `Inquiry for ${input.artworkTitle}`,
-    source: 'website',
+    medium_request: input.mediumRequest ?? null,
+    requested_width: input.requestedWidth ?? null,
+    requested_height: input.requestedHeight ?? null,
+    source: input.source ?? 'website',
+  };
+}
+
+export function mapLeadCreateToSubmissionPayload(input: LeadCreateInput): Record<string, unknown> {
+  const artworkUuid = normalizeInquiryArtworkUuid(input.artworkId);
+  return {
+    customerName: input.customerName.trim(),
+    phone: input.phone.trim(),
+    email: input.email?.trim() || undefined,
+    inquiryType: input.inquiryType,
+    artworkId: artworkUuid,
+    artworkTitle: input.artworkTitle,
+    subject: input.artworkTitle,
+    notes: input.notes?.trim() || undefined,
+    mediumRequest: input.mediumRequest,
+    requestedWidth: input.requestedWidth,
+    requestedHeight: input.requestedHeight,
+    artworkDimensions: input.artworkDimensions,
+    selectedFrameSKU: input.selectedFrameSKU,
+    selectedFrameName: input.selectedFrameName,
+    matboardWidth: input.matboardWidth,
+    matboardColor: input.matboardColor,
+    glazing: input.glazing,
+    printSize: input.printSize,
+    priceBreakdown: input.priceBreakdown,
+    totalPriceINR: input.totalPriceINR,
+    source: input.source ?? 'website',
+    ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
   };
 }
 

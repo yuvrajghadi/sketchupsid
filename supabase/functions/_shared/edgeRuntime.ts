@@ -102,3 +102,23 @@ export function createEdgeSupabaseClients(authorizationHeader: string | null) {
 
   return { userClient, serviceClient, requireAal2 };
 }
+
+export function createEdgeServiceClient() {
+  const url = readEdgeEnv('SUPABASE_URL')?.trim() ?? '';
+  const serviceRoleKey = readEdgeEnv('SUPABASE_SERVICE_ROLE_KEY')?.trim() ?? '';
+
+  if (!url || !serviceRoleKey) {
+    throw new StorageSecurityError(
+      'SERVER_CONFIG_MISSING',
+      'Missing required server Supabase service-role configuration.',
+      500
+    );
+  }
+
+  return createClient(url, serviceRoleKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+  });
+}

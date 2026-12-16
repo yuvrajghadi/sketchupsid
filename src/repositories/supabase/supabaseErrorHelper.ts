@@ -3,6 +3,7 @@ import {
   createConflictError,
   createNetworkError,
   createNotFoundError,
+  createRateLimitError,
   createUnauthorizedError,
   createUnexpectedError,
   createValidationError,
@@ -68,6 +69,10 @@ export function mapSupabaseError(
 
     if (code === '42501' || status === 401 || status === 403 || /row-level security|permission denied|JWT/i.test(msg)) {
       return createUnauthorizedError(msg);
+    }
+
+    if (status === 429 || /RATE_LIMIT_EXCEEDED/i.test(msg)) {
+      return createRateLimitError(msg);
     }
 
     if (code === '23505' || code === 'P0001' || status === 409) {
