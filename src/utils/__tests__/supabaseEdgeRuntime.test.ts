@@ -923,4 +923,53 @@ describe('Phase 4.3D.2A — Edge Function HTTP & CORS Runtime Verification', () 
     expect(oversizedRes.status).toBe(413);
     expect(await oversizedRes.json()).toMatchObject({ code: 'FILE_TOO_LARGE' });
   });
+
+  it('Phase 4.8C: accepts sketchupsid.vercel.app and localhost:5173 in prod mode across admin functions while rejecting untrusted origins', async () => {
+    const harness = createInMemoryServiceHarness({ callerRole: 'admin' });
+    const allowedOrigin = 'https://sketchupsid.vercel.app,http://localhost:5173';
+
+    for (const origin of ['https://sketchupsid.vercel.app', 'http://localhost:5173']) {
+      const mediaOpt = await handleAdminArtworkMediaRequest(
+        new Request('https://medevquytqjeclzzdxzr.supabase.co/functions/v1/admin-artwork-media', {
+          method: 'OPTIONS',
+          headers: { Origin: origin },
+        }),
+        { createClients: harness.createClients, allowedOrigin, isDevelopment: false }
+      );
+      expect(mediaOpt.status).toBe(200);
+      expect(mediaOpt.headers.get('Access-Control-Allow-Origin')).toBe(origin);
+      expect(mediaOpt.headers.get('Vary')).toBe('Origin');
+
+      const signedOpt = await handleAdminOriginalSignedUrlRequest(
+        new Request(
+          'https://medevquytqjeclzzdxzr.supabase.co/functions/v1/admin-original-signed-url',
+          {
+            method: 'OPTIONS',
+            headers: { Origin: origin },
+          }
+        ),
+        { createClients: harness.createClients, allowedOrigin, isDevelopment: false }
+      );
+      expect(signedOpt.status).toBe(200);
+      expect(signedOpt.headers.get('Access-Control-Allow-Origin')).toBe(origin);
+      expect(signedOpt.headers.get('Vary')).toBe('Origin');
+    }
+
+    for (const blockedOrigin of [
+      'http://localhost:3000',
+      'http://127.0.0.1:5173',
+      'https://attacker.example',
+    ]) {
+      const blockedMedia = await handleAdminArtworkMediaRequest(
+        new Request('https://medevquytqjeclzzdxzr.supabase.co/functions/v1/admin-artwork-media', {
+          method: 'OPTIONS',
+          headers: { Origin: blockedOrigin },
+        }),
+        { createClients: harness.createClients, allowedOrigin, isDevelopment: false }
+      );
+      expect(blockedMedia.status).toBe(403);
+      expect(blockedMedia.headers.get('Access-Control-Allow-Origin')).toBeNull();
+      expect(blockedMedia.headers.get('Vary')).toBe('Origin');
+    }
+  });
 });

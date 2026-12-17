@@ -3,6 +3,9 @@ import {
   buildCorsHeaders,
   errorToResponse,
   hasValidCorsConfig,
+  isAllowedCorsOrigin,
+  isDevelopmentEdgeEnvironment,
+  parseAllowedOrigins,
 } from '../../../supabase/functions/_shared/edgeRuntime.ts';
 import {
   MAX_INQUIRY_REQUEST_BYTES,
@@ -109,7 +112,7 @@ describe('Phase 4.4E Security Review Remediation Tests — submit-inquiry & edge
       rpc: async (fn, params) => {
         const max = Number(params.p_rate_limit_max ?? 2);
         if (fn === 'consume_inquiry_rate_limit') {
-          const ipKey = params.p_ip_bucket_key as string | null;
+          const ipKey = (params.p_rate_limit_key ?? params.p_ip_bucket_key) as string | null;
           const phKey = params.p_phone_bucket_key as string | null;
           if (ipKey) {
             const c = rateCounts.get(ipKey) ?? 0;
@@ -343,12 +346,24 @@ describe('Phase 4.4E Security Review Remediation Tests — submit-inquiry & edge
     errSpy.mockRestore();
   });
 
-  it('NEW-05: fails closed when production ALLOWED_ORIGIN is missing/malformed, allows localhost only in explicit dev, and validates OPTIONS + POST', async () => {
+  it('NEW-05 & Phase 4.8C: fails closed when production ALLOWED_ORIGIN is missing/malformed, allows explicit localhost:5173 in prod CORS, and validates OPTIONS + POST', async () => {
     expect(hasValidCorsConfig(undefined, { isDevelopment: false })).toBe(false);
     expect(hasValidCorsConfig('*', { isDevelopment: false })).toBe(false);
-    expect(hasValidCorsConfig('http://localhost:5173', { isDevelopment: false })).toBe(false);
+    expect(hasValidCorsConfig('http://localhost:3000', { isDevelopment: false })).toBe(false);
+    expect(hasValidCorsConfig('http://example.com', { isDevelopment: false })).toBe(false);
     expect(hasValidCorsConfig('not-a-url', { isDevelopment: false })).toBe(false);
     expect(hasValidCorsConfig(PROD_ORIGIN, { isDevelopment: false })).toBe(true);
+    expect(hasValidCorsConfig('http://localhost:5173', { isDevelopment: false })).toBe(true);
+    expect(
+      hasValidCorsConfig('https://sketchupsid.vercel.app,http://localhost:5173', {
+        isDevelopment: false,
+      })
+    ).toBe(true);
+    expect(
+      hasValidCorsConfig('https://sketchupsid.vercel.app,https://sketchupsid.vercel.app', {
+        isDevelopment: false,
+      })
+    ).toBe(false);
     expect(hasValidCorsConfig(undefined, { isDevelopment: true })).toBe(true);
 
     // Production without ALLOWED_ORIGIN -> omits Access-Control-Allow-Origin and rejects OPTIONS & POST with 500
@@ -482,5 +497,270 @@ describe('Phase 4.4E Security Review Remediation Tests — submit-inquiry & edge
         status: 'converted',
       })
     ).toThrowError(expect.objectContaining({ code: 'FORBIDDEN_FIELDS', status: 400 }));
+  });
+});
+
+describe('Phase 4.8C — CORS & Hosted Trusted Client IP Security Separation', () => {
+  const STAGING_ALLOWED_ORIGIN = 'https://sketchupsid.vercel.app,http://localhost:5173';
+
+  it('validates CORS allowlist strictly in production mode without weakening origin checks', async () => {
+    // 1. Production frontend origin & 2. Exact localhost:5173 origin accepted in production mode
+    expect(
+      isDevelopmentEdgeEnvironment({
+        supabaseUrl: 'https://medevquytqjeclzzdxzr.supabase.co',
+        environment: 'production',
+      })
+    ).toBe(false);
+    expect(hasValidCorsConfig(STAGING_ALLOWED_ORIGIN, { isDevelopment: false })).toBe(true);
+    expect(
+      isAllowedCorsOrigin('https://sketchupsid.vercel.app', STAGING_ALLOWED_ORIGIN, {
+        isDevelopment: false,
+      })
+    ).toBe(true);
+    expect(
+      isAllowedCorsOrigin('http://localhost:5173', STAGING_ALLOWED_ORIGIN, {
+        isDevelopment: false,
+      })
+    ).toBe(true);
+
+    // 3. Arbitrary HTTPS origin rejected & 10. never reflected + 11. Vary: Origin preserved
+    const evilHttpsHeaders = buildCorsHeaders('https://attacker.example', STAGING_ALLOWED_ORIGIN, {
+      isDevelopment: false,
+    });
+    expect(evilHttpsHeaders).not.toHaveProperty('Access-Control-Allow-Origin');
+    expect(evilHttpsHeaders.Vary).toBe('Origin');
+    expect(
+      isAllowedCorsOrigin('https://sketchupsid.vercel.app.evil.example', STAGING_ALLOWED_ORIGIN, {
+        isDevelopment: false,
+      })
+    ).toBe(false);
+
+    // 4. Arbitrary HTTP origin rejected both as request Origin and inside ALLOWED_ORIGIN
+    expect(hasValidCorsConfig('http://sketchupsid.vercel.app', { isDevelopment: false })).toBe(false);
+    expect(hasValidCorsConfig('http://insecure.example', { isDevelopment: false })).toBe(false);
+    expect(
+      isAllowedCorsOrigin('http://insecure.example', STAGING_ALLOWED_ORIGIN, {
+        isDevelopment: false,
+      })
+    ).toBe(false);
+
+    // 5. http://localhost:3000 rejected as request Origin AND even if injected in prod ALLOWED_ORIGIN
+    expect(hasValidCorsConfig('http://localhost:3000', { isDevelopment: false })).toBe(false);
+    expect(
+      isAllowedCorsOrigin('http://localhost:3000', STAGING_ALLOWED_ORIGIN, {
+        isDevelopment: false,
+      })
+    ).toBe(false);
+
+    // 6. http://127.0.0.1:5173 rejected unless explicitly configured
+    expect(
+      isAllowedCorsOrigin('http://127.0.0.1:5173', STAGING_ALLOWED_ORIGIN, {
+        isDevelopment: false,
+      })
+    ).toBe(false);
+    expect(
+      isAllowedCorsOrigin(
+        'http://127.0.0.1:5173',
+        'https://sketchupsid.vercel.app,http://127.0.0.1:5173',
+        { isDevelopment: false }
+      )
+    ).toBe(true);
+
+    // 7. Wildcard, 8. missing config, and 9. malformed/duplicate entries fail closed
+    expect(hasValidCorsConfig('*', { isDevelopment: false })).toBe(false);
+    expect(hasValidCorsConfig('', { isDevelopment: false })).toBe(false);
+    expect(hasValidCorsConfig(undefined, { isDevelopment: false })).toBe(false);
+    expect(
+      hasValidCorsConfig('https://sketchupsid.vercel.app,', { isDevelopment: false })
+    ).toBe(false);
+    expect(
+      hasValidCorsConfig('https://sketchupsid.vercel.app,http://localhost:5173/', {
+        isDevelopment: false,
+      })
+    ).toBe(false);
+    expect(
+      parseAllowedOrigins('http://localhost:5173,http://localhost:5173', false).invalidEntries
+    ).toContain('http://localhost:5173');
+
+    // Preflight verification against submit-inquiry handler in production mode
+    for (const allowedOrigin of ['https://sketchupsid.vercel.app', 'http://localhost:5173']) {
+      const okOpt = await handleSubmitInquiryRequest(
+        new Request('https://medevquytqjeclzzdxzr.supabase.co/functions/v1/submit-inquiry', {
+          method: 'OPTIONS',
+          headers: { Origin: allowedOrigin },
+        }),
+        { allowedOrigin: STAGING_ALLOWED_ORIGIN, isDevelopment: false }
+      );
+      expect(okOpt.status).toBe(200);
+      expect(okOpt.headers.get('Access-Control-Allow-Origin')).toBe(allowedOrigin);
+      expect(okOpt.headers.get('Vary')).toBe('Origin');
+    }
+
+    const badOpt = await handleSubmitInquiryRequest(
+      new Request('https://medevquytqjeclzzdxzr.supabase.co/functions/v1/submit-inquiry', {
+        method: 'OPTIONS',
+        headers: { Origin: 'http://localhost:3000' },
+      }),
+      { allowedOrigin: STAGING_ALLOWED_ORIGIN, isDevelopment: false }
+    );
+    expect(badOpt.status).toBe(403);
+    expect(badOpt.headers.get('Access-Control-Allow-Origin')).toBeNull();
+    expect(badOpt.headers.get('Vary')).toBe('Origin');
+  });
+
+  it('enforces hosted cf-connecting-ip strictly even when http://localhost:5173 is in ALLOWED_ORIGIN', async () => {
+    const rpcMockCalls: Array<{ fn: string; params: Record<string, unknown> }> = [];
+    const rateCounts = new Map<string, number>();
+
+    const serviceClient: PublicInquiryRpcClient = {
+      rpc: async (fn, params) => {
+        rpcMockCalls.push({ fn, params });
+        const max = Number(params.p_rate_limit_max ?? 2);
+        const ipKey = (params.p_rate_limit_key ?? params.p_ip_bucket_key) as string | null;
+        const phoneKey = params.p_phone_bucket_key as string | null;
+
+        if (fn === 'consume_inquiry_rate_limit') {
+          if (ipKey) {
+            const c = rateCounts.get(ipKey) ?? 0;
+            if (c >= max) return { data: null, error: { code: 'P0001', message: 'RATE_LIMIT_EXCEEDED' } };
+            rateCounts.set(ipKey, c + 1);
+          }
+          return { data: null, error: null };
+        }
+
+        if (ipKey) {
+          const c = rateCounts.get(ipKey) ?? 0;
+          if (c >= max) return { data: null, error: { code: 'P0001', message: 'RATE_LIMIT_EXCEEDED' } };
+          rateCounts.set(ipKey, c + 1);
+        }
+        if (phoneKey) {
+          const c = rateCounts.get(phoneKey) ?? 0;
+          if (c >= max) return { data: null, error: { code: 'P0001', message: 'RATE_LIMIT_EXCEEDED' } };
+          rateCounts.set(phoneKey, c + 1);
+        }
+        return {
+          data: [
+            {
+              id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+              inquiry_number: 'INQ-20261217-00001',
+              customer_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+              artwork_id: null,
+              inquiry_type: 'general',
+              status: 'new',
+              created_at: '2026-12-17T00:00:00Z',
+              updated_at: '2026-12-17T00:00:00Z',
+              deduplicated: false,
+            },
+          ],
+          error: null,
+        };
+      },
+    };
+
+    const validBody = JSON.stringify({
+      customerName: 'Aarav Kulkarni',
+      phone: '+91 98200 12345',
+      inquiryType: 'general',
+      notes: 'Checking hosted IP separation',
+    });
+
+    // 2, 4, 5, 6, 7: Missing cf-connecting-ip (even with Origin: http://localhost:5173 + spoofed IP headers) fails closed with 403 and NEVER uses dev-local
+    const noCfRes = await handleSubmitInquiryRequest(
+      new Request('https://medevquytqjeclzzdxzr.supabase.co/functions/v1/submit-inquiry', {
+        method: 'POST',
+        headers: {
+          Origin: 'http://localhost:5173',
+          'Content-Type': 'application/json',
+          'x-forwarded-for': '203.0.113.10',
+          'x-real-ip': '203.0.113.10',
+        },
+        body: validBody,
+      }),
+      {
+        createServiceClient: () => serviceClient,
+        allowedOrigin: STAGING_ALLOWED_ORIGIN,
+        isDevelopment: false,
+      }
+    );
+    expect(noCfRes.status).toBe(403);
+    expect(await noCfRes.json()).toMatchObject({ code: 'TRUSTED_CLIENT_IP_REQUIRED' });
+    expect(noCfRes.headers.get('Access-Control-Allow-Origin')).toBe('http://localhost:5173');
+    expect(rpcMockCalls).toHaveLength(0);
+
+    // 3: Invalid cf-connecting-ip fails closed with 403 BEFORE RPC
+    const badCfRes = await handleSubmitInquiryRequest(
+      new Request('https://medevquytqjeclzzdxzr.supabase.co/functions/v1/submit-inquiry', {
+        method: 'POST',
+        headers: {
+          Origin: 'http://localhost:5173',
+          'Content-Type': 'application/json',
+          'cf-connecting-ip': ':::',
+          'x-forwarded-for': '203.0.113.11',
+        },
+        body: validBody,
+      }),
+      {
+        createServiceClient: () => serviceClient,
+        allowedOrigin: STAGING_ALLOWED_ORIGIN,
+        isDevelopment: false,
+      }
+    );
+    expect(badCfRes.status).toBe(403);
+    expect(await badCfRes.json()).toMatchObject({ code: 'TRUSTED_CLIENT_IP_REQUIRED' });
+    expect(rpcMockCalls).toHaveLength(0);
+
+    // 1 & 7 & 8: Valid cf-connecting-ip succeeds, never matches dev-local bucket, and rate-limits after max
+    const devFallbackBucket = await deriveRateLimitBucketKey(
+      new Request('https://edge.local/submit-inquiry', { method: 'POST' }),
+      { isDevelopment: true }
+    );
+    const trustedIp = '198.51.100.44';
+    for (let i = 0; i < 2; i++) {
+      const okRes = await handleSubmitInquiryRequest(
+        new Request('https://medevquytqjeclzzdxzr.supabase.co/functions/v1/submit-inquiry', {
+          method: 'POST',
+          headers: {
+            Origin: 'http://localhost:5173',
+            'Content-Type': 'application/json',
+            'cf-connecting-ip': trustedIp,
+          },
+          body: validBody,
+        }),
+        {
+          createServiceClient: () => serviceClient,
+          allowedOrigin: STAGING_ALLOWED_ORIGIN,
+          isDevelopment: false,
+          rateLimitMax: 2,
+        }
+      );
+      expect(okRes.status).toBe(201);
+      expect(okRes.headers.get('Access-Control-Allow-Origin')).toBe('http://localhost:5173');
+    }
+
+    expect(rpcMockCalls[0]?.params.p_rate_limit_key).not.toBe(devFallbackBucket);
+    expect(String(rpcMockCalls[0]?.params.p_rate_limit_key)).toMatch(/^ip:[0-9a-f]{32}$/);
+    expect(String(rpcMockCalls[0]?.params.p_phone_rate_limit_key)).toMatch(
+      /^ip-phone:[0-9a-f]{32}$/
+    );
+
+    const limitedRes = await handleSubmitInquiryRequest(
+      new Request('https://medevquytqjeclzzdxzr.supabase.co/functions/v1/submit-inquiry', {
+        method: 'POST',
+        headers: {
+          Origin: 'http://localhost:5173',
+          'Content-Type': 'application/json',
+          'cf-connecting-ip': trustedIp,
+        },
+        body: validBody,
+      }),
+      {
+        createServiceClient: () => serviceClient,
+        allowedOrigin: STAGING_ALLOWED_ORIGIN,
+        isDevelopment: false,
+        rateLimitMax: 2,
+      }
+    );
+    expect(limitedRes.status).toBe(429);
+    expect(await limitedRes.json()).toMatchObject({ code: 'RATE_LIMITED' });
   });
 });

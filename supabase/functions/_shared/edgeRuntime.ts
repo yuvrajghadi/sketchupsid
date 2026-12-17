@@ -70,6 +70,14 @@ export function isDevelopmentEdgeEnvironment(options?: CorsRuntimeOptions): bool
   return false;
 }
 
+// Explicitly approved local Vite dev loopback origins permitted inside ALLOWED_ORIGIN
+// even when hosted Supabase Edge Functions execute in non-development runtime mode.
+// Arbitrary HTTP origins and non-5173 localhost ports remain strictly rejected in prod.
+const APPROVED_PRODUCTION_DEV_LOOPBACK_ORIGINS = new Set([
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+]);
+
 export function parseAllowedOrigins(
   rawAllowed: string,
   isDevelopment: boolean
@@ -84,15 +92,17 @@ export function parseAllowedOrigins(
 
   for (const part of trimmed.split(',')) {
     const entry = part.trim();
-    if (!entry) continue;
-    if (entry === '*') {
-      invalidEntries.push(entry);
+    if (!entry || entry === '*') {
+      invalidEntries.push(entry || '(empty)');
       continue;
     }
     try {
       const url = new URL(entry);
+      const isApprovedProdLoopback =
+        url.protocol === 'http:' && APPROVED_PRODUCTION_DEV_LOOPBACK_ORIGINS.has(url.origin);
       const validProtocol =
         url.protocol === 'https:' ||
+        isApprovedProdLoopback ||
         (isDevelopment && url.protocol === 'http:' && isLoopbackHost(url.hostname));
 
       if (
@@ -107,9 +117,12 @@ export function parseAllowedOrigins(
         continue;
       }
 
-      if (!origins.includes(url.origin)) {
-        origins.push(url.origin);
+      if (origins.includes(url.origin)) {
+        invalidEntries.push(entry);
+        continue;
       }
+
+      origins.push(url.origin);
     } catch {
       invalidEntries.push(entry);
     }
