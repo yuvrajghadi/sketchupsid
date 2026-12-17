@@ -55,11 +55,12 @@ export function assertSafeStoragePath(path: string, expectedBucket?: 'artwork-pu
   const trimmed = path.trim();
   if (
     !trimmed ||
+    trimmed !== path ||
     trimmed.startsWith('/') ||
     trimmed.includes('\\') ||
     trimmed.includes('\0') ||
     trimmed.includes('..') ||
-    /%2e/i.test(trimmed) ||
+    trimmed.includes('%') ||
     trimmed.includes('?') ||
     trimmed.includes('#')
   ) {
@@ -89,6 +90,99 @@ export function assertSafeStoragePath(path: string, expectedBucket?: 'artwork-pu
   }
 
   return trimmed;
+}
+
+export const CANONICAL_EDITORIAL_PATH_REGEX =
+  /^(journal\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/display\.webp|studio\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/display\.webp)$/;
+
+export function assertCanonicalEditorialPath(rawPath: string): string {
+  const safe = assertSafeStoragePath(rawPath, PUBLIC_ARTWORK_BUCKET);
+  if (!CANONICAL_EDITORIAL_PATH_REGEX.test(safe)) {
+    throw new StorageSecurityError(
+      'INVALID_EDITORIAL_PATH',
+      'Only canonical lowercase UUID journal/ or studio/ editorial paths are permitted.',
+      400
+    );
+  }
+  return safe;
+}
+
+const ENCODED_SEPARATOR_OR_UNSAFE_SEGMENT_REGEX = /%(?:2f|5c|25|3f|23|00)/i;
+
+/**
+ * Extracts and validates a canonical `journal/.../display.webp` or `studio/.../display.webp`
+ * path from either a bare canonical path or an `artwork-public` Storage URL representation.
+ *
+ * Security invariants:
+ * - Decodes query/fragment boundaries first (`split(/[?#]/)[0]`), then parses bucket prefixes
+ *   before single-pass `decodeURIComponent` so encoded `/artwork-public%2F` boundaries cannot bypass extraction.
+ * - Rejects malformed percent encoding, double encoding, traversal (`..`), encoded separators (`%2f`, `%5c`)
+ *   inside path segments, duplicate separators (`//`), leading slashes, and non-editorial namespaces.
+ * - Never collapses `//` or over-decodes an invalid path into a valid one.
+ */
+export function extractCanonicalEditorialPath(rawValue: string | null | undefined): string | null {
+  const trimmed = (rawValue ?? '').trim();
+  if (!trimmed) return null;
+
+  const withoutQuery = (trimmed.split(/[?#]/)[0] ?? '').trim();
+  if (!withoutQuery) return null;
+
+  const bucketBoundaryMatch = /(?:^|\/|%2f)artwork-public(\/|%2f)/i.exec(withoutQuery);
+  let candidate: string;
+
+  if (bucketBoundaryMatch) {
+    const delimiter = bucketBoundaryMatch[1].toLowerCase();
+    const afterBucket = withoutQuery.slice(
+      bucketBoundaryMatch.index + bucketBoundaryMatch[0].length
+    );
+    if (!afterBucket) return null;
+
+    if (delimiter === '/') {
+      // With literal `/artwork-public/` delimiter, disallow encoded slashes/backslashes/double-encoding inside key segments.
+      if (ENCODED_SEPARATOR_OR_UNSAFE_SEGMENT_REGEX.test(afterBucket)) {
+        return null;
+      }
+    }
+
+    try {
+      candidate = afterBucket.includes('%') ? decodeURIComponent(afterBucket) : afterBucket;
+    } catch {
+      return null;
+    }
+  } else {
+    // Without an `artwork-public` bucket boundary, only bare canonical relative paths are permitted.
+    if (withoutQuery.includes('%') || /^https?:\/\//i.test(withoutQuery)) {
+      return null;
+    }
+    candidate = withoutQuery;
+  }
+
+  if (
+    !candidate ||
+    candidate !== candidate.trim() ||
+    candidate.startsWith('/') ||
+    candidate.includes('//') ||
+    candidate.includes('\\') ||
+    candidate.includes('\0') ||
+    candidate.includes('..') ||
+    candidate.includes('%') ||
+    candidate.includes('?') ||
+    candidate.includes('#')
+  ) {
+    return null;
+  }
+
+  const normalized = candidate.toLowerCase();
+  return CANONICAL_EDITORIAL_PATH_REGEX.test(normalized) ? normalized : null;
+}
+
+/**
+ * Normalizes any stored DB path or public/signed Storage URL representation for conservative
+ * reference comparison against canonical `safePath` cleanly.
+ * Returns `''` if the input is empty, malformed, double-encoded, or not a valid editorial path.
+ */
+export function normalizeEditorialReferenceValue(storedValue: string | null | undefined): string {
+  return extractCanonicalEditorialPath(storedValue) ?? '';
 }
 
 export function mimeToCanonicalExtension(mime: AllowedImageMimeType): 'jpg' | 'png' | 'webp' {
@@ -286,9 +380,9 @@ function readU24LE(bytes: Uint8Array, offset: number): number {
   return bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16);
 }
 
-function parseExifOrientation(app1Payload: Uint8Array): number {
+function parseExifOrientation(app1Payload: Uint8Array): number | null {
   // Expected: "Exif\0\0" followed by TIFF header ("II" or "MM")
-  if (app1Payload.length < 14) return 1;
+  if (app1Payload.length < 14) return null;
   if (
     app1Payload[0] !== 0x45 ||
     app1Payload[1] !== 0x78 ||
@@ -297,13 +391,13 @@ function parseExifOrientation(app1Payload: Uint8Array): number {
     app1Payload[4] !== 0x00 ||
     app1Payload[5] !== 0x00
   ) {
-    return 1;
+    return null;
   }
 
   const tiffStart = 6;
   const littleEndian = app1Payload[tiffStart] === 0x49 && app1Payload[tiffStart + 1] === 0x49;
   const bigEndian = app1Payload[tiffStart] === 0x4d && app1Payload[tiffStart + 1] === 0x4d;
-  if (!littleEndian && !bigEndian) return 1;
+  if (!littleEndian && !bigEndian) return null;
 
   const read16 = (pos: number) => (littleEndian ? readU16LE(app1Payload, pos) : readU16BE(app1Payload, pos));
   const read32 = (pos: number) =>
@@ -314,10 +408,10 @@ function parseExifOrientation(app1Payload: Uint8Array): number {
           ((app1Payload[pos + 3] << 24) >>> 0)) >>> 0
       : readU32BE(app1Payload, pos);
 
-  if (tiffStart + 8 > app1Payload.length) return 1;
+  if (tiffStart + 8 > app1Payload.length) return null;
   const ifd0Offset = read32(tiffStart + 4);
   const ifdStart = tiffStart + ifd0Offset;
-  if (ifdStart + 2 > app1Payload.length) return 1;
+  if (ifdStart + 2 > app1Payload.length) return null;
 
   const entryCount = read16(ifdStart);
   for (let i = 0; i < entryCount; i++) {
@@ -329,7 +423,7 @@ function parseExifOrientation(app1Payload: Uint8Array): number {
       if (value >= 1 && value <= 8) return value;
     }
   }
-  return 1;
+  return null;
 }
 
 function parsePngDimensions(bytes: Uint8Array): { width: number; height: number } {
@@ -407,7 +501,10 @@ function parseJpegHeader(bytes: Uint8Array): { width: number; height: number; or
     }
 
     if (marker === 0xe1) {
-      orientation = parseExifOrientation(bytes.subarray(offset + 2, offset + segLen));
+      const exifOrientation = parseExifOrientation(bytes.subarray(offset + 2, offset + segLen));
+      if (exifOrientation !== null) {
+        orientation = exifOrientation;
+      }
     }
 
     const isSof =

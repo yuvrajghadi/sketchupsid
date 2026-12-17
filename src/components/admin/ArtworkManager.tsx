@@ -7,7 +7,7 @@ import type {
   ArtworkStatus,
   PrintSizeOption,
 } from '../../types/artwork';
-import { getRepositoryProvider } from '../../repositories';
+import { getRepositoryProvider, isRepositoryError } from '../../repositories';
 import {
   encodeImageFileToWebpDerivatives,
   processUploadedArtworkImage,
@@ -61,6 +61,55 @@ function getErrorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
+function createOperationUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  const hex = Array.from({ length: 16 }, () => Math.floor(Math.random() * 256));
+  hex[6] = (hex[6] & 0x0f) | 0x40;
+  hex[8] = (hex[8] & 0x3f) | 0x80;
+  const toHex = (n: number) => n.toString(16).padStart(2, '0');
+  const h = hex.map(toHex).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+function extractCanonicalArtworkDisplayPath(urlOrPath: string | null | undefined): string | undefined {
+  const trimmed = (urlOrPath ?? '').trim();
+  if (!trimmed) return undefined;
+  if (/^artworks\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/(display|thumb)\.webp$/i.test(trimmed)) {
+    return trimmed;
+  }
+  const publicMatch = trimmed.match(
+    /\/storage\/v1\/object\/public\/artwork-public\/([^?#]+)(?:[?#]|$)/i
+  );
+  if (publicMatch?.[1]) {
+    try {
+      return decodeURIComponent(publicMatch[1]);
+    } catch {
+      return publicMatch[1];
+    }
+  }
+  const shortBucketMatch = trimmed.match(/\/artwork-public\/([^?#]+)(?:[?#]|$)/i);
+  if (shortBucketMatch?.[1]) {
+    try {
+      return decodeURIComponent(shortBucketMatch[1]);
+    } catch {
+      return shortBucketMatch[1];
+    }
+  }
+  if (trimmed.startsWith('/') || /^https:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  return undefined;
+}
+
+function getEdgeErrorCode(err: unknown): string | undefined {
+  if (isRepositoryError(err) && err.details && typeof err.details.edgeCode === 'string') {
+    return err.details.edgeCode;
+  }
+  return undefined;
+}
+
 export function ArtworkManager() {
   const [artworks, setArtworks] = useState<Artwork[]>([]);
   const [loading, setLoading] = useState(true);
@@ -69,13 +118,20 @@ export function ArtworkManager() {
   const [isSaving, setIsSaving] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingInitialSlug, setEditingInitialSlug] = useState<string>('');
   const [editingPrimaryImageId, setEditingPrimaryImageId] = useState<string | null>(null);
+  const [editingPrimaryImageVersion, setEditingPrimaryImageVersion] = useState<number | null>(null);
   const [editingInitialImageUrl, setEditingInitialImageUrl] = useState<string>('');
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState<ArtworkCreateInput>(EMPTY_FORM);
   const [pendingUploadFile, setPendingUploadFile] = useState<File | null>(null);
   const [uploadError, setUploadError] = useState('');
   const [uploadMeta, setUploadMeta] = useState('');
+  const [cleanupNotice, setCleanupNotice] = useState<{
+    message: string;
+    failedPaths: string[];
+    isRetrying: boolean;
+  } | null>(null);
   const [signedOriginalPreview, setSignedOriginalPreview] = useState<{
     title: string;
     url: string;
@@ -84,6 +140,16 @@ export function ArtworkManager() {
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const requestIdRef = useRef(0);
   const objectPreviewUrlRef = useRef<string | null>(null);
+  const pendingUploadStateRef = useRef<{
+    file: File;
+    artworkId: string | null;
+    altText: string;
+    key: string;
+    derivatives?: { displayWebp: Blob; thumbnailWebp: Blob };
+  } | null>(null);
+
+  const isMountedRef = useRef(true);
+  const uploadAbortControllerRef = useRef<AbortController | null>(null);
 
   const clearPendingObjectUrl = useCallback(() => {
     if (objectPreviewUrlRef.current && typeof URL.revokeObjectURL === 'function') {
@@ -92,7 +158,13 @@ export function ArtworkManager() {
     }
   }, []);
 
-  const reload = useCallback(async () => {
+  const clearPendingUploadState = useCallback(() => {
+    clearPendingObjectUrl();
+    pendingUploadStateRef.current = null;
+    setPendingUploadFile(null);
+  }, [clearPendingObjectUrl]);
+
+  const reload = useCallback(async (): Promise<boolean> => {
     const requestId = ++requestIdRef.current;
     setLoading(true);
     setLoadError(null);
@@ -102,12 +174,14 @@ export function ArtworkManager() {
         provider.artworks.getAll(),
         provider.getHealth(),
       ]);
-      if (requestId !== requestIdRef.current) return;
+      if (requestId !== requestIdRef.current) return false;
       setArtworks(items);
       setStorageWarning(health.quotaWarning);
+      return true;
     } catch (err) {
-      if (requestId !== requestIdRef.current) return;
+      if (requestId !== requestIdRef.current) return false;
       setLoadError(getErrorMessage(err, 'Failed to load artwork catalogue.'));
+      return false;
     } finally {
       if (requestId === requestIdRef.current) {
         setLoading(false);
@@ -116,12 +190,16 @@ export function ArtworkManager() {
   }, []);
 
   useEffect(() => {
+    isMountedRef.current = true;
     void reload();
     return () => {
+      isMountedRef.current = false;
+      uploadAbortControllerRef.current?.abort();
+      uploadAbortControllerRef.current = null;
       requestIdRef.current += 1;
-      clearPendingObjectUrl();
+      clearPendingUploadState();
     };
-  }, [clearPendingObjectUrl, reload]);
+  }, [clearPendingUploadState, reload]);
 
   const categorySuggestions = useMemo(() => {
     const merged = new Set(COLLECTION_SUGGESTIONS);
@@ -137,11 +215,12 @@ export function ArtworkManager() {
   );
 
   const openCreate = () => {
-    clearPendingObjectUrl();
+    clearPendingUploadState();
     setEditingId(null);
+    setEditingInitialSlug('');
     setEditingPrimaryImageId(null);
+    setEditingPrimaryImageVersion(null);
     setEditingInitialImageUrl('');
-    setPendingUploadFile(null);
     setForm({ ...EMPTY_FORM, printSizes: [] });
     setUploadError('');
     setUploadMeta('');
@@ -150,11 +229,14 @@ export function ArtworkManager() {
   };
 
   const openEdit = (artwork: Artwork) => {
-    clearPendingObjectUrl();
+    clearPendingUploadState();
     setEditingId(artwork.id);
+    setEditingInitialSlug(artwork.slug ?? '');
     setEditingPrimaryImageId(artwork.primaryImageId ?? null);
+    setEditingPrimaryImageVersion(
+      typeof artwork.primaryImageVersion === 'number' ? artwork.primaryImageVersion : null
+    );
     setEditingInitialImageUrl(artwork.imageUrl ?? '');
-    setPendingUploadFile(null);
     setForm({
       ...artwork,
       category: artwork.category ?? '',
@@ -169,8 +251,7 @@ export function ArtworkManager() {
   };
 
   const closeForm = () => {
-    clearPendingObjectUrl();
-    setPendingUploadFile(null);
+    clearPendingUploadState();
     setFormOpen(false);
   };
 
@@ -182,7 +263,11 @@ export function ArtworkManager() {
 
     const provider = getRepositoryProvider();
     if (provider.kind !== 'local' && provider.storage) {
-      if (file.type && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type.toLowerCase())) {
+      const normalizedType =
+        file.type?.toLowerCase().trim() === 'image/jpg'
+          ? 'image/jpeg'
+          : file.type?.toLowerCase().trim();
+      if (normalizedType && !['image/jpeg', 'image/png', 'image/webp'].includes(normalizedType)) {
         setUploadError('Unsupported file type. Only JPEG, PNG, and WebP images are permitted.');
         return;
       }
@@ -190,7 +275,13 @@ export function ArtworkManager() {
         setUploadError('Original artwork file exceeds the 15 MiB limit.');
         return;
       }
-      clearPendingObjectUrl();
+      clearPendingUploadState();
+      pendingUploadStateRef.current = {
+        file,
+        artworkId: editingId,
+        altText: form.title.trim(),
+        key: createOperationUuid(),
+      };
       setPendingUploadFile(file);
       const kb = Math.max(1, Math.round(file.size / 1024));
       if (typeof URL.createObjectURL === 'function') {
@@ -269,10 +360,31 @@ export function ArtworkManager() {
       const isRemoteMediaMode = provider.kind !== 'local' && Boolean(provider.storage);
 
       // 1. Pre-encode WebP derivatives BEFORE inserting a brand-new DB row so client WebP/validation errors never leave orphan records.
-      const preparedDerivatives =
-        pendingUploadFile && isRemoteMediaMode
-          ? await encodeImageFileToWebpDerivatives(pendingUploadFile)
-          : null;
+      let preparedDerivatives: { displayWebp: Blob; thumbnailWebp: Blob } | null = null;
+      if (pendingUploadFile && isRemoteMediaMode) {
+        if (
+          pendingUploadStateRef.current?.file === pendingUploadFile &&
+          pendingUploadStateRef.current.derivatives
+        ) {
+          preparedDerivatives = pendingUploadStateRef.current.derivatives;
+        } else {
+          preparedDerivatives = await encodeImageFileToWebpDerivatives(pendingUploadFile);
+          if (pendingUploadStateRef.current?.file === pendingUploadFile) {
+            pendingUploadStateRef.current = {
+              ...pendingUploadStateRef.current,
+              derivatives: preparedDerivatives,
+            };
+          } else {
+            pendingUploadStateRef.current = {
+              file: pendingUploadFile,
+              artworkId: editingId,
+              altText: form.title.trim(),
+              key: createOperationUuid(),
+              derivatives: preparedDerivatives,
+            };
+          }
+        }
+      }
 
       // In Supabase mode: never persist temporary blob: or inline data: URLs; avoid overwriting unchanged Storage public URLs on edit.
       const trimmedImageUrl = form.imageUrl.trim();
@@ -285,11 +397,15 @@ export function ArtworkManager() {
         }
       }
 
+      const resolvedSlugInput = editingId
+        ? form.slug.trim() || (editingInitialSlug ? '' : undefined)
+        : form.slug.trim();
+
       const payload: ArtworkCreateInput = {
         ...form,
         imageUrl: submittedImageUrl,
         title: form.title.trim(),
-        slug: form.slug.trim(),
+        slug: resolvedSlugInput ?? '',
         category: form.category?.trim() || undefined,
         isProvisional: Boolean(form.isProvisional),
         isDemo: Boolean(form.isDemo),
@@ -304,58 +420,231 @@ export function ArtworkManager() {
       const saved = editingId
         ? await provider.artworks.update(editingId, {
             ...payload,
+            slug: resolvedSlugInput,
             // Preserve untouched Storage public URLs cleanly when editing metadata only
             ...(submittedImageUrl === '' && editingId && !pendingUploadFile
               ? { imageUrl: undefined }
-              : {}),
+              : submittedImageUrl !== '' && editingPrimaryImageId
+                ? {
+                    expectedImageVersion: editingPrimaryImageVersion ?? undefined,
+                    expectedImageDisplayPath:
+                      extractCanonicalArtworkDisplayPath(editingInitialImageUrl) ??
+                      (editingInitialImageUrl.trim() || undefined),
+                  }
+                : {}),
           })
         : await provider.artworks.create(payload);
 
+      const wasCreating = !editingId;
+      const existingPrimaryImageId = editingPrimaryImageId || saved.primaryImageId || null;
+
+      if (wasCreating) {
+        // Transition newly created artwork into recoverable edit mode immediately so upload retries keep saved.id and original slug cleanly.
+        setEditingId(saved.id);
+        setEditingInitialSlug(saved.slug || payload.slug);
+        if (saved.primaryImageId) {
+          setEditingPrimaryImageId(saved.primaryImageId);
+        }
+        if (typeof saved.primaryImageVersion === 'number') {
+          setEditingPrimaryImageVersion(saved.primaryImageVersion);
+        }
+        if (saved.imageUrl) {
+          setEditingInitialImageUrl(saved.imageUrl);
+        }
+        setForm((prev) => ({
+          ...prev,
+          slug: saved.slug || prev.slug,
+        }));
+      } else if (
+        submittedImageUrl !== '' &&
+        !pendingUploadFile &&
+        typeof saved.primaryImageVersion === 'number'
+      ) {
+        setEditingPrimaryImageVersion(saved.primaryImageVersion);
+        setEditingInitialImageUrl(saved.imageUrl);
+      }
+
       if (pendingUploadFile && preparedDerivatives && provider.storage) {
-        try {
-          const mediaResult = editingPrimaryImageId
-            ? await provider.storage.replaceArtworkMedia({
-                imageId: editingPrimaryImageId,
-                originalFile: pendingUploadFile,
-                displayWebp: preparedDerivatives.displayWebp,
-                thumbnailWebp: preparedDerivatives.thumbnailWebp,
-                altText: saved.title,
-              })
-            : await provider.storage.uploadArtworkMedia({
-                artworkId: saved.id,
-                originalFile: pendingUploadFile,
-                displayWebp: preparedDerivatives.displayWebp,
-                thumbnailWebp: preparedDerivatives.thumbnailWebp,
-                altText: saved.title,
-                sortOrder: 0,
-              });
-          setEditingPrimaryImageId(mediaResult.imageId);
-        } catch (uploadErr) {
-          if (!editingId) {
-            // Compensating rollback for newly created artwork so partial failures never leave orphan records.
-            let rolledBack = false;
-            try {
-              rolledBack = await provider.artworks.delete(saved.id);
-            } catch {
-              rolledBack = false;
-            }
-            if (!rolledBack) {
-              // Preserve created ID so retry updates rather than duplicating.
-              setEditingId(saved.id);
-              await reload();
-            }
-          } else {
-            // Existing artwork metadata stays preserved without deleting valid user data.
-            await reload();
+        const controller = new AbortController();
+        uploadAbortControllerRef.current = controller;
+        const normalizedTitle = saved.title.trim();
+
+        if (!existingPrimaryImageId) {
+          const currentOp = pendingUploadStateRef.current;
+          if (!currentOp || currentOp.file !== pendingUploadFile) {
+            pendingUploadStateRef.current = {
+              file: pendingUploadFile,
+              artworkId: saved.id,
+              altText: normalizedTitle,
+              key: createOperationUuid(),
+              derivatives: preparedDerivatives,
+            };
+          } else if (currentOp.artworkId === null) {
+            // First upload for newly created artwork: bind operation to saved.id and resolved altText cleanly
+            pendingUploadStateRef.current = {
+              ...currentOp,
+              artworkId: saved.id,
+              altText: normalizedTitle,
+              derivatives: currentOp.derivatives ?? preparedDerivatives,
+            };
+          } else if (
+            currentOp.artworkId !== saved.id ||
+            currentOp.altText !== normalizedTitle
+          ) {
+            // Hashed payload field changed between attempts: rotate idempotencyKey while preserving cached WebP derivatives
+            pendingUploadStateRef.current = {
+              file: pendingUploadFile,
+              artworkId: saved.id,
+              altText: normalizedTitle,
+              key: createOperationUuid(),
+              derivatives: currentOp.derivatives ?? preparedDerivatives,
+            };
           }
-          throw uploadErr;
+        }
+
+        try {
+          let mediaResult;
+          if (existingPrimaryImageId) {
+            const resolvedExpectedVersion =
+              editingPrimaryImageVersion ?? saved.primaryImageVersion;
+            const resolvedExpectedDisplayPath =
+              extractCanonicalArtworkDisplayPath(editingInitialImageUrl) ??
+              extractCanonicalArtworkDisplayPath(saved.imageUrl);
+
+            if (
+              typeof resolvedExpectedVersion !== 'number' ||
+              !Number.isInteger(resolvedExpectedVersion) ||
+              resolvedExpectedVersion < 1 ||
+              !resolvedExpectedDisplayPath
+            ) {
+              throw new Error(
+                'Cannot replace image without current version and display path. Refresh the catalogue and try again.'
+              );
+            }
+
+            mediaResult = await provider.storage.replaceArtworkMedia({
+              imageId: existingPrimaryImageId,
+              originalFile: pendingUploadFile,
+              displayWebp: preparedDerivatives.displayWebp,
+              thumbnailWebp: preparedDerivatives.thumbnailWebp,
+              altText: saved.title,
+              expectedVersion: resolvedExpectedVersion,
+              expectedDisplayPath: resolvedExpectedDisplayPath,
+              signal: controller.signal,
+            });
+          } else {
+            mediaResult = await provider.storage.uploadArtworkMedia({
+              artworkId: saved.id,
+              originalFile: pendingUploadFile,
+              displayWebp: preparedDerivatives.displayWebp,
+              thumbnailWebp: preparedDerivatives.thumbnailWebp,
+              altText: saved.title,
+              sortOrder: 0,
+              idempotencyKey: pendingUploadStateRef.current?.key,
+              signal: controller.signal,
+            });
+          }
+          if (!isMountedRef.current) return;
+          setEditingPrimaryImageId(mediaResult.imageId);
+          if (typeof mediaResult.version === 'number') {
+            setEditingPrimaryImageVersion(mediaResult.version);
+          } else if (existingPrimaryImageId) {
+            setEditingPrimaryImageVersion((prev) => (prev ?? 1) + 1);
+          } else {
+            setEditingPrimaryImageVersion(1);
+          }
+          setEditingInitialImageUrl(mediaResult.displayUrl);
+          setForm((prev) => ({
+            ...prev,
+            imageUrl: mediaResult.displayUrl,
+            slug: saved.slug || prev.slug,
+          }));
+          clearPendingUploadState();
+
+          const hasCleanupIssues =
+            (mediaResult.cleanupWarnings && mediaResult.cleanupWarnings.length > 0) ||
+            (mediaResult.failedCleanupPaths && mediaResult.failedCleanupPaths.length > 0);
+          if (hasCleanupIssues) {
+            const warningsText = mediaResult.cleanupWarnings?.join(' ') || '';
+            setCleanupNotice({
+              message: `Artwork image replaced successfully, but cleanup of superseded storage files was incomplete. ${warningsText}`.trim(),
+              failedPaths: mediaResult.failedCleanupPaths ?? [],
+              isRetrying: false,
+            });
+          } else if (existingPrimaryImageId) {
+            setCleanupNotice(null);
+          }
+        } catch (uploadErr) {
+          if (!isMountedRef.current) return;
+          const edgeCode = getEdgeErrorCode(uploadErr);
+          const isStaleConflict =
+            Boolean(existingPrimaryImageId) &&
+            ((isRepositoryError(uploadErr) && uploadErr.code === 'CONFLICT') ||
+              edgeCode === 'CONCURRENT_MODIFICATION');
+
+          await reload();
+
+          if (isStaleConflict) {
+            try {
+              const latest = await provider.artworks.getById(saved.id);
+              if (latest && isMountedRef.current) {
+                setEditingPrimaryImageId(latest.primaryImageId ?? existingPrimaryImageId);
+                setEditingPrimaryImageVersion(
+                  typeof latest.primaryImageVersion === 'number'
+                    ? latest.primaryImageVersion
+                    : null
+                );
+                setEditingInitialImageUrl(latest.imageUrl ?? '');
+                setForm((prev) => ({
+                  ...prev,
+                  imageUrl: latest.imageUrl ?? '',
+                }));
+              }
+            } catch {
+              // Reload already refreshed catalogue table
+            }
+            clearPendingUploadState();
+            throw new Error(
+              'Image replacement conflict: another session modified this artwork image while you were editing. The latest catalogue image has been loaded—review it and choose your file again if you still want to replace it.'
+            );
+          }
+
+          if (
+            edgeCode === 'IDEMPOTENCY_KEY_EXPIRED' ||
+            edgeCode === 'UPLOAD_STATE_INCOMPLETE' ||
+            edgeCode === 'IDEMPOTENCY_CONFLICT'
+          ) {
+            pendingUploadStateRef.current = {
+              file: pendingUploadFile,
+              artworkId: saved.id,
+              altText: normalizedTitle,
+              key: createOperationUuid(),
+              derivatives: preparedDerivatives,
+            };
+          }
+
+          const uploadReason = getErrorMessage(uploadErr, 'Image upload failed.');
+          const slugSummary = saved.slug ? ` (slug: "${saved.slug}")` : '';
+          throw new Error(
+            wasCreating
+              ? `Artwork metadata saved${slugSummary}, but image upload failed (${uploadReason}). Retry saving to complete the upload without creating a duplicate record.`
+              : `Artwork changes were saved, but image replacement failed (${uploadReason}). Existing artwork data remains preserved.`
+          );
+        } finally {
+          if (uploadAbortControllerRef.current === controller) {
+            uploadAbortControllerRef.current = null;
+          }
         }
       }
 
-      clearPendingObjectUrl();
-      setPendingUploadFile(null);
-      await reload();
+      clearPendingUploadState();
+      const refreshed = await reload();
       setFormOpen(false);
+      if (!refreshed) {
+        setActionError(
+          'Artwork was saved, but refreshing the catalogue list failed. Use Retry above to reload.'
+        );
+      }
     } catch (err) {
       setActionError(getErrorMessage(err, 'Failed to save artwork changes.'));
     } finally {
@@ -422,6 +711,7 @@ export function ArtworkManager() {
     try {
       await provider.storage.deleteArtworkMedia(editingPrimaryImageId);
       setEditingPrimaryImageId(null);
+      setEditingPrimaryImageVersion(null);
       setForm((prev) => ({ ...prev, imageUrl: '' }));
       await reload();
     } catch (err) {
@@ -460,6 +750,70 @@ export function ArtworkManager() {
               <strong>{provisionalCount}</strong>{' '}
               {provisionalCount === 1 ? 'artwork has' : 'artworks have'} provisional metadata (titles, dimensions, years, or prices pending artist confirmation). Edit each entry or click Mark Verified once confirmed.
             </span>
+          </div>
+        </div>
+      )}
+
+      {cleanupNotice && (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 border border-[#C88424]/40 bg-[#FFF8EB] px-4 py-3 text-xs text-[#6B4610]"
+          role="status"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#C88424]" />
+            <span>{cleanupNotice.message}</span>
+          </div>
+          <div className="flex items-center gap-3">
+            {cleanupNotice.failedPaths.length > 0 && (
+              <button
+                type="button"
+                disabled={cleanupNotice.isRetrying}
+                onClick={async () => {
+                  const provider = getRepositoryProvider();
+                  if (!provider.storage?.retryArtworkMediaCleanup) return;
+                  setCleanupNotice((prev) => (prev ? { ...prev, isRetrying: true } : prev));
+                  try {
+                    const retryRes = await provider.storage.retryArtworkMediaCleanup(
+                      cleanupNotice.failedPaths
+                    );
+                    if (!isMountedRef.current) return;
+                    if (
+                      retryRes.remainingFailedPaths.length === 0 &&
+                      retryRes.remainingWarnings.length === 0
+                    ) {
+                      setCleanupNotice(null);
+                    } else {
+                      setCleanupNotice({
+                        message: `Cleanup retry partially succeeded (${retryRes.cleanedPaths.length} cleaned). ${retryRes.remainingWarnings.join(' ')}`.trim(),
+                        failedPaths: retryRes.remainingFailedPaths,
+                        isRetrying: false,
+                      });
+                    }
+                  } catch (retryErr) {
+                    if (!isMountedRef.current) return;
+                    setCleanupNotice((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            message: `Cleanup retry failed (${getErrorMessage(retryErr, 'Please retry later.')}). Active artwork media remains safe.`,
+                            isRetrying: false,
+                          }
+                        : prev
+                    );
+                  }
+                }}
+                className="border border-[#C88424] bg-white px-2.5 py-1 font-mono text-[11px] uppercase text-[#6B4610] hover:bg-[#FAF6EC] disabled:opacity-50"
+              >
+                {cleanupNotice.isRetrying ? 'Retrying...' : 'Retry Cleanup'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setCleanupNotice(null)}
+              className="font-mono text-[11px] text-[#77716A] uppercase hover:text-[#18181B]"
+            >
+              Dismiss
+            </button>
           </div>
         </div>
       )}
@@ -509,7 +863,10 @@ export function ArtworkManager() {
           <span>{loadError}</span>
           <button
             type="button"
-            onClick={() => void reload()}
+            onClick={() => {
+              setActionError(null);
+              void reload();
+            }}
             className="inline-flex items-center gap-1 border border-red-400 px-3 py-1 font-mono text-[11px] uppercase"
           >
             <RefreshCw className="h-3 w-3" /> Retry
@@ -902,7 +1259,13 @@ export function ArtworkManager() {
                 disabled={isSaving}
                 className="bg-[#18181B] px-5 py-2 text-xs font-medium tracking-[0.14em] text-[#FAF9F6] uppercase hover:bg-[#B08D57] disabled:opacity-50"
               >
-                {isSaving ? 'Saving…' : editingId ? 'Save Changes' : 'Create Artwork'}
+                {isSaving
+                  ? 'Saving…'
+                  : editingId
+                    ? pendingUploadFile && !editingPrimaryImageId
+                      ? 'Retry Upload & Save'
+                      : 'Save Changes'
+                    : 'Create Artwork'}
               </button>
             </div>
           </div>

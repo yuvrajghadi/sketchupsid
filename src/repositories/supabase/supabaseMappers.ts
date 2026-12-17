@@ -65,6 +65,7 @@ export interface DbPublicArtworkImageRow {
   natural_height: number | null;
   sort_order: number;
   created_at: string;
+  version?: number;
 }
 
 export interface DbPrintSizeRow {
@@ -304,6 +305,7 @@ export function mapArtworkRowToDomain(
     imageUrl: resolvedDisplay || resolvedThumb || '',
     ...(resolvedThumb ? { thumbnailUrl: resolvedThumb } : {}),
     ...(primaryImage?.id ? { primaryImageId: primaryImage.id } : {}),
+    ...(typeof primaryImage?.version === 'number' ? { primaryImageVersion: primaryImage.version } : {}),
     description: row.description ?? '',
     provenance: row.provenance,
     printSizes: printSizes.length > 0 ? printSizes : undefined,

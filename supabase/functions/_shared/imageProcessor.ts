@@ -163,6 +163,7 @@ export function stripImageMetadata(bytes: Uint8Array, mimeType: AllowedImageMime
     const out: number[] = [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50];
     let offset = 12;
     let strippedExifOrXmp = false;
+    let vp8xFlagsOutIdx = -1;
     while (offset + 8 <= bytes.length) {
       const chunkId = String.fromCharCode(
         bytes[offset],
@@ -178,11 +179,16 @@ export function stripImageMetadata(bytes: Uint8Array, mimeType: AllowedImageMime
         0;
       const paddedSize = chunkSize + (chunkSize % 2);
       const chunkEnd = offset + 8 + paddedSize;
-      if (chunkEnd > bytes.length) break;
+      if (chunkEnd > bytes.length) {
+        throw new StorageSecurityError('CORRUPT_IMAGE', 'Truncated WebP chunk during metadata strip.', 400);
+      }
 
       if (chunkId === 'EXIF' || chunkId === 'XMP ') {
         strippedExifOrXmp = true;
       } else {
+        if (chunkId === 'VP8X' && chunkSize >= 1) {
+          vp8xFlagsOutIdx = out.length + 8;
+        }
         for (let i = offset; i < chunkEnd; i++) {
           out.push(bytes[i]);
         }
@@ -190,15 +196,23 @@ export function stripImageMetadata(bytes: Uint8Array, mimeType: AllowedImageMime
       offset = chunkEnd;
     }
 
-    if (!strippedExifOrXmp && offset === bytes.length) {
+    if (offset !== bytes.length) {
+      throw new StorageSecurityError('CORRUPT_IMAGE', 'Malformed trailing WebP chunk header.', 400);
+    }
+
+    if (!strippedExifOrXmp) {
       return bytes;
+    }
+    if (vp8xFlagsOutIdx !== -1 && vp8xFlagsOutIdx < out.length) {
+      // Clear VP8X EXIF (0x08) and XMP (0x04) metadata presence bits cleanly
+      out[vp8xFlagsOutIdx] = out[vp8xFlagsOutIdx] & ~(0x08 | 0x04);
     }
     if (out.length >= 12) {
       const riffSize = out.length - 8;
       out[4] = riffSize & 0xff;
       out[5] = (riffSize >> 8) & 0xff;
       out[6] = (riffSize >> 16) & 0xff;
-      out[7] = (riffSize >> 24) >>> 24;
+      out[7] = (riffSize >>> 24) & 0xff;
       return new Uint8Array(out);
     }
   }
@@ -231,6 +245,80 @@ function assertAspectLocked(
       400
     );
   }
+}
+
+function validateProcessedWebpDerivative(
+  rawBytes: Uint8Array,
+  params: {
+    label: 'Display derivative' | 'Thumbnail derivative';
+    declaredMime: string;
+    maxBytes: number;
+    maxDimension: number;
+    dimensionErrorCode: 'DISPLAY_DIMENSION_INVALID' | 'THUMB_DIMENSION_INVALID';
+    quality: number;
+    originalHeader: DecodedImageHeader;
+  }
+): EncodedDerivative {
+  if (!(rawBytes instanceof Uint8Array) || rawBytes.byteLength === 0) {
+    throw new StorageSecurityError(
+      'ENCODER_INVALID_OUTPUT',
+      `${params.label} encoder output was empty or invalid.`,
+      500
+    );
+  }
+
+  // Enforce max byte cap and signature BEFORE chunk parsing/metadata stripping
+  const rawHeader = inspectAndValidateImageBinary(rawBytes, {
+    maxBytes: params.maxBytes,
+    declaredMime: params.declaredMime,
+  });
+  if (rawHeader.mimeType !== 'image/webp') {
+    throw new StorageSecurityError(
+      'DERIVATIVE_FORMAT_REQUIRED',
+      'Public artwork derivatives must be encoded as WebP.',
+      415
+    );
+  }
+
+  const cleanBytes = stripImageMetadata(rawBytes, 'image/webp');
+  const derivHeader = inspectAndValidateImageBinary(cleanBytes, {
+    maxBytes: params.maxBytes,
+    declaredMime: 'image/webp',
+  });
+
+  if (derivHeader.mimeType !== 'image/webp') {
+    throw new StorageSecurityError(
+      'DERIVATIVE_FORMAT_REQUIRED',
+      'Public artwork derivatives must be encoded as WebP.',
+      415
+    );
+  }
+
+  const maxDerivSide = Math.max(derivHeader.naturalWidth, derivHeader.naturalHeight);
+  const maxOrigSide = Math.max(params.originalHeader.naturalWidth, params.originalHeader.naturalHeight);
+  if (maxDerivSide > params.maxDimension || maxDerivSide > maxOrigSide) {
+    throw new StorageSecurityError(
+      params.dimensionErrorCode,
+      `${params.label} exceeds ${params.maxDimension}px or upscales original.`,
+      400
+    );
+  }
+
+  assertAspectLocked(
+    params.originalHeader.naturalWidth,
+    params.originalHeader.naturalHeight,
+    derivHeader.naturalWidth,
+    derivHeader.naturalHeight,
+    params.label
+  );
+
+  return {
+    bytes: cleanBytes,
+    mimeType: 'image/webp',
+    width: derivHeader.naturalWidth,
+    height: derivHeader.naturalHeight,
+    quality: params.quality,
+  };
 }
 
 /**
@@ -266,135 +354,93 @@ export function createImageProcessor(encoder?: PixelResizeWebpEncoder): ImagePro
         THUMB_MAX_DIMENSION
       );
 
-      // Path 1: Server-side pixel encoder (e.g. Deno WASM image pipeline)
+      // Path 1: Server-side pixel encoder (e.g. verified Deno WASM image pipeline)
       if (encoder) {
         const sanitizedSource = stripImageMetadata(originalBytes, originalHeader.mimeType);
-        const [rawDisplay, rawThumb] = await Promise.all([
-          encoder({
-            sourceBytes: sanitizedSource,
-            sourceMime: originalHeader.mimeType,
-            targetWidth: targetDisplay.width,
-            targetHeight: targetDisplay.height,
-            quality: 84,
-            orientation: originalHeader.orientation,
-          }),
-          encoder({
-            sourceBytes: sanitizedSource,
-            sourceMime: originalHeader.mimeType,
-            targetWidth: targetThumb.width,
-            targetHeight: targetThumb.height,
-            quality: 80,
-            orientation: originalHeader.orientation,
-          }),
-        ]);
+        let rawDisplay: Uint8Array;
+        let rawThumb: Uint8Array;
+        try {
+          [rawDisplay, rawThumb] = await Promise.all([
+            encoder({
+              sourceBytes: sanitizedSource,
+              sourceMime: originalHeader.mimeType,
+              targetWidth: targetDisplay.width,
+              targetHeight: targetDisplay.height,
+              quality: 84,
+              orientation: originalHeader.orientation,
+            }),
+            encoder({
+              sourceBytes: sanitizedSource,
+              sourceMime: originalHeader.mimeType,
+              targetWidth: targetThumb.width,
+              targetHeight: targetThumb.height,
+              quality: 80,
+              orientation: originalHeader.orientation,
+            }),
+          ]);
+        } catch (err) {
+          if (err instanceof StorageSecurityError) {
+            throw err;
+          }
+          throw new StorageSecurityError(
+            'IMAGE_ENCODER_FAILED',
+            'Unable to decode or encode image derivatives safely.',
+            500
+          );
+        }
 
-        const displayBytes = stripImageMetadata(rawDisplay, 'image/webp');
-        const thumbBytes = stripImageMetadata(rawThumb, 'image/webp');
-
-        const displayHeader = inspectAndValidateImageBinary(displayBytes, {
+        const display = validateProcessedWebpDerivative(rawDisplay, {
+          label: 'Display derivative',
+          declaredMime: 'image/webp',
           maxBytes: MAX_DISPLAY_BYTES,
-          declaredMime: 'image/webp',
+          maxDimension: DISPLAY_MAX_DIMENSION,
+          dimensionErrorCode: 'DISPLAY_DIMENSION_INVALID',
+          quality: 84,
+          originalHeader,
         });
-        const thumbHeader = inspectAndValidateImageBinary(thumbBytes, {
-          maxBytes: MAX_THUMB_BYTES,
+        const thumbnail = validateProcessedWebpDerivative(rawThumb, {
+          label: 'Thumbnail derivative',
           declaredMime: 'image/webp',
+          maxBytes: MAX_THUMB_BYTES,
+          maxDimension: THUMB_MAX_DIMENSION,
+          dimensionErrorCode: 'THUMB_DIMENSION_INVALID',
+          quality: 80,
+          originalHeader,
         });
 
         return {
           original: { ...originalHeader, bytes: originalBytes },
-          display: {
-            bytes: displayBytes,
-            mimeType: 'image/webp',
-            width: displayHeader.naturalWidth,
-            height: displayHeader.naturalHeight,
-            quality: 84,
-          },
-          thumbnail: {
-            bytes: thumbBytes,
-            mimeType: 'image/webp',
-            width: thumbHeader.naturalWidth,
-            height: thumbHeader.naturalHeight,
-            quality: 80,
-          },
+          display,
+          thumbnail,
           exifStripped: true,
         };
       }
 
       // Path 2: Validated pre-encoded WebP derivatives (strictly verified against magic bytes, dimensions, and size caps)
       if (preEncodedDerivatives?.displayBytes && preEncodedDerivatives?.thumbnailBytes) {
-        const cleanDisplay = stripImageMetadata(preEncodedDerivatives.displayBytes, 'image/webp');
-        const cleanThumb = stripImageMetadata(preEncodedDerivatives.thumbnailBytes, 'image/webp');
-
-        const displayHeader = inspectAndValidateImageBinary(cleanDisplay, {
-          maxBytes: MAX_DISPLAY_BYTES,
+        const display = validateProcessedWebpDerivative(preEncodedDerivatives.displayBytes, {
+          label: 'Display derivative',
           declaredMime: preEncodedDerivatives.displayDeclaredMime ?? 'image/webp',
+          maxBytes: MAX_DISPLAY_BYTES,
+          maxDimension: DISPLAY_MAX_DIMENSION,
+          dimensionErrorCode: 'DISPLAY_DIMENSION_INVALID',
+          quality: 84,
+          originalHeader,
         });
-        const thumbHeader = inspectAndValidateImageBinary(cleanThumb, {
-          maxBytes: MAX_THUMB_BYTES,
+        const thumbnail = validateProcessedWebpDerivative(preEncodedDerivatives.thumbnailBytes, {
+          label: 'Thumbnail derivative',
           declaredMime: preEncodedDerivatives.thumbnailDeclaredMime ?? 'image/webp',
+          maxBytes: MAX_THUMB_BYTES,
+          maxDimension: THUMB_MAX_DIMENSION,
+          dimensionErrorCode: 'THUMB_DIMENSION_INVALID',
+          quality: 80,
+          originalHeader,
         });
-
-        if (displayHeader.mimeType !== 'image/webp' || thumbHeader.mimeType !== 'image/webp') {
-          throw new StorageSecurityError(
-            'DERIVATIVE_FORMAT_REQUIRED',
-            'Public artwork derivatives must be encoded as WebP.',
-            415
-          );
-        }
-        if (
-          Math.max(displayHeader.naturalWidth, displayHeader.naturalHeight) > DISPLAY_MAX_DIMENSION ||
-          Math.max(displayHeader.naturalWidth, displayHeader.naturalHeight) >
-            Math.max(originalHeader.naturalWidth, originalHeader.naturalHeight)
-        ) {
-          throw new StorageSecurityError(
-            'DISPLAY_DIMENSION_INVALID',
-            `Display derivative exceeds ${DISPLAY_MAX_DIMENSION}px or upscales original.`,
-            400
-          );
-        }
-        if (
-          Math.max(thumbHeader.naturalWidth, thumbHeader.naturalHeight) > THUMB_MAX_DIMENSION ||
-          Math.max(thumbHeader.naturalWidth, thumbHeader.naturalHeight) >
-            Math.max(originalHeader.naturalWidth, originalHeader.naturalHeight)
-        ) {
-          throw new StorageSecurityError(
-            'THUMB_DIMENSION_INVALID',
-            `Thumbnail derivative exceeds ${THUMB_MAX_DIMENSION}px or upscales original.`,
-            400
-          );
-        }
-
-        assertAspectLocked(
-          originalHeader.naturalWidth,
-          originalHeader.naturalHeight,
-          displayHeader.naturalWidth,
-          displayHeader.naturalHeight,
-          'Display derivative'
-        );
-        assertAspectLocked(
-          originalHeader.naturalWidth,
-          originalHeader.naturalHeight,
-          thumbHeader.naturalWidth,
-          thumbHeader.naturalHeight,
-          'Thumbnail derivative'
-        );
 
         return {
           original: { ...originalHeader, bytes: originalBytes },
-          display: {
-            bytes: cleanDisplay,
-            mimeType: 'image/webp',
-            width: displayHeader.naturalWidth,
-            height: displayHeader.naturalHeight,
-            quality: 84,
-          },
-          thumbnail: {
-            bytes: cleanThumb,
-            mimeType: 'image/webp',
-            width: thumbHeader.naturalWidth,
-            height: thumbHeader.naturalHeight,
-            quality: 80,
-          },
+          display,
+          thumbnail,
           exifStripped: true,
         };
       }

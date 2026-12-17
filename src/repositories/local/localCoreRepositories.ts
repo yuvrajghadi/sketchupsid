@@ -272,6 +272,9 @@ export class LocalJournalRepository implements JournalRepository {
     if (!input.title?.trim() || !input.content?.trim()) {
       throw createValidationError('Journal entry title and content are required.');
     }
+    if (input.slug !== undefined && !input.slug.trim()) {
+      throw createValidationError('Journal URL slug cannot be blank.');
+    }
     try {
       return journalService.create(input);
     } catch (err) {
@@ -280,6 +283,9 @@ export class LocalJournalRepository implements JournalRepository {
   }
 
   async update(id: string, patch: JournalUpdateInput): Promise<JournalEntry> {
+    if (patch.slug !== undefined && !patch.slug.trim()) {
+      throw createValidationError('Journal URL slug cannot be blank.');
+    }
     try {
       const updated = journalService.update(id, patch);
       if (!updated) {

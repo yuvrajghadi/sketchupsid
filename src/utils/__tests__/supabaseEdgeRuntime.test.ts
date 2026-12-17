@@ -846,6 +846,8 @@ describe('Phase 4.3D.2A — Edge Function HTTP & CORS Runtime Verification', () 
         [
           { name: 'action', value: 'replace' },
           { name: 'imageId', value: existingRecord.id },
+          { name: 'expectedVersion', value: '1' },
+          { name: 'expectedDisplayPath', value: existingRecord.display_path! },
           { name: 'original', filename: 'new.png', type: 'image/png', bytes: createValidPng(1000, 1200) },
           { name: 'display', filename: 'display.webp', type: 'image/webp', bytes: createValidWebp(1000, 1200) },
           { name: 'thumbnail', filename: 'thumb.webp', type: 'image/webp', bytes: createValidWebp(600, 720) },

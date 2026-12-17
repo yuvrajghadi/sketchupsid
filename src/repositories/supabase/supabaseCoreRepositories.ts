@@ -132,7 +132,7 @@ export class SupabaseArtworkRepository implements ArtworkRepository {
     const [imagesRes, printsRes] = await Promise.all([
       this.client
         .from('public_artwork_images')
-        .select('id, artwork_id, display_path, thumbnail_path, alt_text, natural_width, natural_height, sort_order, created_at')
+        .select('id, artwork_id, display_path, thumbnail_path, alt_text, natural_width, natural_height, sort_order, created_at, version')
         .in('artwork_id', artworkIds)
         .order('sort_order', { ascending: true }),
       this.client
@@ -336,7 +336,10 @@ export class SupabaseArtworkRepository implements ArtworkRepository {
   async update(id: string, patch: ArtworkUpdateInput): Promise<Artwork> {
     const normalizedPatch: ArtworkUpdateInput = { ...patch };
     if (normalizedPatch.slug !== undefined) {
-      const cleaned = normalizeManualOrTitleSlug(normalizedPatch.slug, normalizedPatch.title ?? '', 'artwork');
+      if (!normalizedPatch.slug.trim()) {
+        throw createValidationError('Artwork URL slug cannot be blank.');
+      }
+      const cleaned = normalizeManualOrTitleSlug(normalizedPatch.slug, '', 'artwork');
       if (!cleaned) {
         throw createValidationError('Artwork URL slug cannot be blank.');
       }
@@ -371,23 +374,64 @@ export class SupabaseArtworkRepository implements ArtworkRepository {
       if (directImageUrl !== undefined && directImageUrl !== '') {
         const existingImagesRes = await this.client
           .from('artwork_images')
-          .select('id')
+          .select('id, version, display_path')
           .eq('artwork_id', id)
           .order('sort_order', { ascending: true });
         if (existingImagesRes.error) {
           throw mapSupabaseError(existingImagesRes.error, 'Failed to inspect artwork image record.');
         }
-        const firstImage = (existingImagesRes.data as Array<{ id: string }> | null)?.[0];
+        const firstImage = (
+          existingImagesRes.data as Array<{
+            id: string;
+            version?: number;
+            display_path?: string | null;
+          }> | null
+        )?.[0];
         if (firstImage?.id) {
-          const updImgRes = await this.client
-            .from('artwork_images')
-            .update({
-              display_path: directImageUrl,
-              thumbnail_path: directImageUrl,
-            })
-            .eq('id', firstImage.id);
-          if (updImgRes.error) {
-            throw mapSupabaseError(updImgRes.error, 'Failed to update artwork image URL.');
+          const expectedVersion = normalizedPatch.expectedImageVersion;
+          const expectedDisplayPath = normalizedPatch.expectedImageDisplayPath?.trim();
+          if (
+            typeof expectedVersion !== 'number' ||
+            !Number.isInteger(expectedVersion) ||
+            expectedVersion < 1 ||
+            !expectedDisplayPath
+          ) {
+            throw createValidationError(
+              'Updating an existing artwork image URL requires expectedImageVersion and expectedImageDisplayPath.'
+            );
+          }
+
+          if (typeof this.client.rpc === 'function') {
+            const rpcRes = await this.client.rpc('commit_artwork_direct_image_url', {
+              p_artwork_id: id,
+              p_image_id: firstImage.id,
+              p_new_display_path: directImageUrl,
+              p_expected_version: expectedVersion,
+              p_expected_display_path: expectedDisplayPath,
+            });
+            if (rpcRes.error) {
+              throw mapSupabaseError(rpcRes.error, 'Failed to update artwork image URL.');
+            }
+          } else {
+            if (
+              (typeof firstImage.version === 'number' && firstImage.version !== expectedVersion) ||
+              firstImage.display_path !== expectedDisplayPath
+            ) {
+              throw createConflictError(
+                'This artwork image was modified concurrently. Refresh and retry your change.'
+              );
+            }
+            const updImgRes = await this.client
+              .from('artwork_images')
+              .update({
+                display_path: directImageUrl,
+                thumbnail_path: directImageUrl,
+                version: (firstImage.version ?? expectedVersion) + 1,
+              })
+              .eq('id', firstImage.id);
+            if (updImgRes.error) {
+              throw mapSupabaseError(updImgRes.error, 'Failed to update artwork image URL.');
+            }
           }
         } else {
           const insImgRes = await this.client.from('artwork_images').insert({
@@ -396,6 +440,7 @@ export class SupabaseArtworkRepository implements ArtworkRepository {
             thumbnail_path: directImageUrl,
             alt_text: (data as DbArtworkRow).title,
             sort_order: 0,
+            version: 1,
           });
           if (insImgRes.error) {
             throw mapSupabaseError(insImgRes.error, 'Failed to save artwork image URL.');
@@ -697,9 +742,21 @@ export class SupabaseJournalRepository implements JournalRepository {
     if (!input.title?.trim() || !input.content?.trim()) {
       throw createValidationError('Journal entry title and content are required.');
     }
-    const slug = normalizeManualOrTitleSlug(input.slug, input.title, 'entry');
-    if (!slug) {
-      throw createValidationError('Journal URL slug could not be derived.');
+    let slug: string;
+    if (input.slug !== undefined) {
+      if (!input.slug.trim()) {
+        throw createValidationError('Journal URL slug cannot be blank.');
+      }
+      const cleaned = normalizeManualOrTitleSlug(input.slug, '', 'entry');
+      if (!cleaned) {
+        throw createValidationError('Journal URL slug cannot be blank.');
+      }
+      slug = cleaned;
+    } else {
+      slug = normalizeManualOrTitleSlug(undefined, input.title, 'entry');
+      if (!slug) {
+        throw createValidationError('Journal URL slug could not be derived.');
+      }
     }
     const safeCover = input.coverImageUrl ? assertNonDataImageUrl(input.coverImageUrl) : undefined;
     try {
@@ -719,7 +776,10 @@ export class SupabaseJournalRepository implements JournalRepository {
   async update(id: string, patch: JournalUpdateInput): Promise<JournalEntry> {
     const normalizedPatch: JournalUpdateInput = { ...patch };
     if (normalizedPatch.slug !== undefined) {
-      const cleaned = normalizeManualOrTitleSlug(normalizedPatch.slug, normalizedPatch.title ?? '', 'entry');
+      if (!normalizedPatch.slug.trim()) {
+        throw createValidationError('Journal URL slug cannot be blank.');
+      }
+      const cleaned = normalizeManualOrTitleSlug(normalizedPatch.slug, '', 'entry');
       if (!cleaned) {
         throw createValidationError('Journal URL slug cannot be blank.');
       }

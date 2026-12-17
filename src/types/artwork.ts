@@ -31,6 +31,7 @@ export interface Artwork {
   imageUrl: string;
   thumbnailUrl?: string;
   primaryImageId?: string;
+  primaryImageVersion?: number;
   description: string;
   provenance: string;
   printSizes?: PrintSizeOption[];
@@ -41,4 +42,7 @@ export interface Artwork {
 }
 
 export type ArtworkCreateInput = Omit<Artwork, 'id'> & { id?: string };
-export type ArtworkUpdateInput = Partial<Omit<Artwork, 'id'>>;
+export type ArtworkUpdateInput = Partial<Omit<Artwork, 'id'>> & {
+  expectedImageVersion?: number;
+  expectedImageDisplayPath?: string;
+};

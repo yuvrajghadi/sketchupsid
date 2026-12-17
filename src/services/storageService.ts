@@ -733,8 +733,11 @@ export function getJournalEntryBySlug(slug: string): JournalEntry | null {
 }
 
 export function saveJournalEntry(input: JournalCreateInput): JournalEntry {
+  if (input.slug !== undefined && !input.slug.trim()) {
+    throw new Error('Journal URL slug cannot be blank.');
+  }
   const entries = getJournalEntries();
-  const baseSlug = slugify(input.slug?.trim() || input.title);
+  const baseSlug = slugify(input.slug !== undefined ? input.slug.trim() : input.title);
   let uniqueSlug = baseSlug;
   let suffix = 2;
   while (entries.some((e) => e.slug === uniqueSlug)) {
@@ -776,7 +779,10 @@ export function updateJournalEntry(
 
   const existing = entries[idx];
   let resolvedSlug = existing.slug;
-  if (patch.slug !== undefined && patch.slug.trim()) {
+  if (patch.slug !== undefined) {
+    if (!patch.slug.trim()) {
+      throw new Error('Journal URL slug cannot be blank.');
+    }
     const baseSlug = slugify(patch.slug);
     let candidate = baseSlug;
     let suffix = 2;

@@ -27,7 +27,14 @@ function isNetworkFailure(err: unknown): boolean {
     const rec = err as Record<string, unknown>;
     const name = typeof rec.name === 'string' ? rec.name : '';
     const msg = typeof rec.message === 'string' ? rec.message : '';
-    if (name === 'AuthRetryableFetchError' || /Failed to fetch|NetworkError|ECONNREFUSED|ETIMEDOUT/i.test(msg)) {
+    if (
+      name === 'AuthRetryableFetchError' ||
+      name === 'FunctionsFetchError' ||
+      name === 'FunctionsRelayError' ||
+      name === 'AbortError' ||
+      name === 'TimeoutError' ||
+      /Failed to fetch|NetworkError|ECONNREFUSED|ETIMEDOUT|aborted|timed?\s*out/i.test(msg)
+    ) {
       return true;
     }
   }
@@ -76,7 +83,7 @@ export function mapSupabaseError(
       return createRateLimitError(msg);
     }
 
-    if (code === '23505' || code === 'P0001' || status === 409) {
+    if (code === '23505' || code === '40001' || code === 'P0001' || status === 409) {
       return createConflictError(msg, pgErr.details ? { pgDetails: pgErr.details } : undefined);
     }
 
@@ -122,12 +129,39 @@ export async function mapEdgeFunctionInvokeError(
   if (isRepositoryError(err)) {
     return err;
   }
+
+  const edgeErr = (err && typeof err === 'object' ? err : {}) as FunctionsHttpLikeError & {
+    name?: string;
+  };
+  const ctx = edgeErr.context;
+
+  if (edgeErr.name === 'FunctionsFetchError' || edgeErr.name === 'FunctionsRelayError') {
+    const causeName =
+      ctx && typeof ctx === 'object' && 'name' in ctx && typeof (ctx as { name?: unknown }).name === 'string'
+        ? (ctx as { name: string }).name
+        : '';
+    const causeMsg =
+      ctx && typeof ctx === 'object' && 'message' in ctx && typeof (ctx as { message?: unknown }).message === 'string'
+        ? (ctx as { message: string }).message
+        : '';
+    if (causeName === 'TimeoutError' || /timed?\s*out/i.test(causeMsg)) {
+      return createNetworkError(
+        'Upload timed out while contacting Supabase Storage. Please check your connection and retry.',
+        err
+      );
+    }
+    if (causeName === 'AbortError' || /aborted|cancelled/i.test(causeMsg)) {
+      return createNetworkError('Upload was cancelled before completion.', err);
+    }
+    return createNetworkError(
+      'Network error contacting Supabase Edge Function. Please retry.',
+      err
+    );
+  }
+
   if (isNetworkFailure(err)) {
     return mapSupabaseError(err, fallbackMessage);
   }
-
-  const edgeErr = (err && typeof err === 'object' ? err : {}) as FunctionsHttpLikeError;
-  const ctx = edgeErr.context;
 
   if (!ctx) {
     return mapSupabaseError(err, fallbackMessage);
@@ -206,7 +240,15 @@ export async function mapEdgeFunctionInvokeError(
     });
   }
 
-  if (status === 409 || bodyCode === 'CONFLICT' || bodyCode === 'IDEMPOTENCY_CONFLICT') {
+  if (
+    status === 409 ||
+    bodyCode === 'CONFLICT' ||
+    bodyCode === 'IDEMPOTENCY_CONFLICT' ||
+    bodyCode === 'CONCURRENT_MODIFICATION' ||
+    bodyCode === 'UPLOAD_IN_PROGRESS' ||
+    bodyCode === 'IDEMPOTENCY_KEY_EXPIRED' ||
+    bodyCode === 'UPLOAD_STATE_INCOMPLETE'
+  ) {
     return createConflictError(safeMsg, bodyCode ? { edgeCode: bodyCode } : undefined);
   }
 

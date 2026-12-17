@@ -7,7 +7,9 @@
 import { createImageProcessor, type ImageProcessorAdapter } from '../_shared/imageProcessor.ts';
 import {
   deleteArtworkMediaWorkflow,
+  deleteEditorialMediaWorkflow,
   replaceArtworkMediaWorkflow,
+  retryArtworkCleanupWorkflow,
   uploadArtworkMediaWorkflow,
   uploadEditorialMediaWorkflow,
   type ArtworkStorageServiceClient,
@@ -84,6 +86,38 @@ function parseSortOrderField(form: FormData): number {
   return parsed;
 }
 
+function parseRequiredPositiveIntField(form: FormData, field: string): number {
+  const entry = readOptionalTextField(form, field);
+  if (entry === undefined || entry.trim() === '') {
+    throw new StorageSecurityError(
+      'MISSING_EXPECTED_VERSION',
+      `${field} is required for artwork image replacement.`,
+      400
+    );
+  }
+  const parsed = Number(entry.trim());
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw new StorageSecurityError(
+      'INVALID_EXPECTED_VERSION',
+      `${field} must be a positive integer.`,
+      400
+    );
+  }
+  return parsed;
+}
+
+function parseRequiredDisplayPathField(form: FormData, field: string): string {
+  const entry = readOptionalTextField(form, field);
+  if (entry === undefined || entry.trim() === '') {
+    throw new StorageSecurityError(
+      'MISSING_EXPECTED_DISPLAY_PATH',
+      `${field} is required for artwork image replacement.`,
+      400
+    );
+  }
+  return entry.trim();
+}
+
 export async function handleAdminArtworkMediaRequest(
   req: Request,
   runtimeDeps?: AdminArtworkMediaRuntimeDeps
@@ -158,7 +192,32 @@ export async function handleAdminArtworkMediaRequest(
           },
           { imageId: typeof body.imageId === 'string' ? body.imageId : '' }
         );
-        return jsonResponse(result, 200, corsHeaders);
+        return jsonResponse({ ...result }, 200, corsHeaders);
+      }
+      if (body.action === 'delete-editorial') {
+        const result = await deleteEditorialMediaWorkflow(
+          {
+            authorizationHeader: authHeader,
+            userClient,
+            serviceClient,
+            requireAal2,
+          },
+          { publicPath: typeof body.publicPath === 'string' ? body.publicPath : '' }
+        );
+        return jsonResponse({ ...result }, 200, corsHeaders);
+      }
+      if (body.action === 'retry-artwork-cleanup') {
+        const rawPaths = Array.isArray(body.paths) ? body.paths : [];
+        const result = await retryArtworkCleanupWorkflow(
+          {
+            authorizationHeader: authHeader,
+            userClient,
+            serviceClient,
+            requireAal2,
+          },
+          { paths: rawPaths as string[] }
+        );
+        return jsonResponse({ ...result }, 200, corsHeaders);
       }
       throw new StorageSecurityError('UNSUPPORTED_ACTION', 'Unsupported JSON action.', 400);
     }
@@ -245,6 +304,8 @@ export async function handleAdminArtworkMediaRequest(
           declaredMime: original.type,
           originalFilename: original.name,
           altText: readOptionalTextField(form, 'altText'),
+          expectedVersion: parseRequiredPositiveIntField(form, 'expectedVersion'),
+          expectedDisplayPath: parseRequiredDisplayPathField(form, 'expectedDisplayPath'),
           preEncodedDerivatives,
         }
       );
@@ -267,10 +328,14 @@ export async function handleAdminArtworkMediaRequest(
           originalFilename: original.name,
           altText: readOptionalTextField(form, 'altText'),
           sortOrder: parseSortOrderField(form),
+          idempotencyKey:
+            readOptionalTextField(form, 'idempotencyKey') ??
+            req.headers.get('Idempotency-Key') ??
+            undefined,
           preEncodedDerivatives,
         }
       );
-      return jsonResponse(res, 201, corsHeaders);
+      return jsonResponse(res, res.deduplicated ? 200 : 201, corsHeaders);
     }
 
     throw new StorageSecurityError('UNSUPPORTED_ACTION', `Unsupported action: ${action}`, 400);

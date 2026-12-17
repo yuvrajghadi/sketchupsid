@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import type { JournalCreateInput, JournalEntry, JournalStatus } from '../../types/journal';
 import { getRepositoryProvider } from '../../repositories';
+import { isRepositoryError } from '../../repositories/errors';
+import { extractCanonicalEditorialPathFromUrlOrPath } from '../../utils/editorialPathUtils';
 import {
   encodeImageFileToSingleWebp,
   processUploadedArtworkImage,
@@ -57,6 +59,8 @@ export function JournalManager() {
   const [isSaving, setIsSaving] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingInitialSlug, setEditingInitialSlug] = useState<string>('');
+  const [slugTouched, setSlugTouched] = useState(false);
   const [editingInitialCoverUrl, setEditingInitialCoverUrl] = useState<string>('');
   const [pendingCoverFile, setPendingCoverFile] = useState<File | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -65,8 +69,15 @@ export function JournalManager() {
   const [uploadError, setUploadError] = useState('');
   const [uploadMeta, setUploadMeta] = useState('');
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
+  const [cleanupWarning, setCleanupWarning] = useState<{
+    message: string;
+    retryPath: string | null;
+  } | null>(null);
+  const [isRetryingCleanup, setIsRetryingCleanup] = useState(false);
   const requestIdRef = useRef(0);
   const objectPreviewUrlRef = useRef<string | null>(null);
+  const cleanupInFlightPathsRef = useRef<Set<string>>(new Set());
+  const isMountedRef = useRef(true);
 
   const clearPendingObjectUrl = useCallback(() => {
     if (objectPreviewUrlRef.current && typeof URL.revokeObjectURL === 'function') {
@@ -75,7 +86,56 @@ export function JournalManager() {
     }
   }, []);
 
-  const reload = useCallback(async () => {
+  const cleanupObsoleteCover = useCallback(
+    async (obsoletePath: string, context: 'updated' | 'deleted' = 'updated') => {
+      const provider = getRepositoryProvider();
+      if (provider.kind === 'local' || !provider.storage?.deleteEditorialMedia) return;
+      if (cleanupInFlightPathsRef.current.has(obsoletePath)) return;
+
+      cleanupInFlightPathsRef.current.add(obsoletePath);
+      if (isMountedRef.current) {
+        setIsRetryingCleanup(true);
+      }
+
+      try {
+        await provider.storage.deleteEditorialMedia(obsoletePath);
+        if (isMountedRef.current) {
+          setCleanupWarning(null);
+        }
+      } catch (err) {
+        if (!isMountedRef.current) return;
+        if (isRepositoryError(err) && (err.code === 'CONFLICT' || err.status === 409)) {
+          setCleanupWarning({
+            message:
+              context === 'deleted'
+                ? 'Entry removed cleanly. The cover image remains preserved because another record still references it.'
+                : 'Entry updated cleanly. The previous cover image remains preserved because another record still references it.',
+            retryPath: null,
+          });
+          return;
+        }
+        const reason =
+          err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+            ? err.message
+            : 'Storage cleanup failed.';
+        setCleanupWarning({
+          message:
+            context === 'deleted'
+              ? `Entry removed cleanly, but removing its cover image failed (${reason}).`
+              : `Entry updated cleanly, but removing the superseded cover image failed (${reason}).`,
+          retryPath: obsoletePath,
+        });
+      } finally {
+        cleanupInFlightPathsRef.current.delete(obsoletePath);
+        if (isMountedRef.current) {
+          setIsRetryingCleanup(false);
+        }
+      }
+    },
+    []
+  );
+
+  const reload = useCallback(async (): Promise<boolean> => {
     const requestId = ++requestIdRef.current;
     setLoading(true);
     setLoadError(null);
@@ -85,16 +145,18 @@ export function JournalManager() {
         provider.journal.getAll(),
         provider.getHealth(),
       ]);
-      if (requestId !== requestIdRef.current) return;
+      if (requestId !== requestIdRef.current) return false;
       setEntries(items);
       setStorageWarning(health.quotaWarning);
+      return true;
     } catch (err) {
-      if (requestId !== requestIdRef.current) return;
+      if (requestId !== requestIdRef.current) return false;
       setLoadError(
         err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
           ? err.message
           : 'Failed to load journal entries.'
       );
+      return false;
     } finally {
       if (requestId === requestIdRef.current) {
         setLoading(false);
@@ -103,8 +165,10 @@ export function JournalManager() {
   }, []);
 
   useEffect(() => {
+    isMountedRef.current = true;
     void reload();
     return () => {
+      isMountedRef.current = false;
       requestIdRef.current += 1;
       clearPendingObjectUrl();
     };
@@ -118,6 +182,8 @@ export function JournalManager() {
   const openCreate = () => {
     clearPendingObjectUrl();
     setEditingId(null);
+    setEditingInitialSlug('');
+    setSlugTouched(false);
     setEditingInitialCoverUrl('');
     setPendingCoverFile(null);
     setForm(EMPTY_JOURNAL_FORM);
@@ -131,6 +197,8 @@ export function JournalManager() {
   const openEdit = (entry: JournalEntry) => {
     clearPendingObjectUrl();
     setEditingId(entry.id);
+    setEditingInitialSlug(entry.slug ?? '');
+    setSlugTouched(false);
     setEditingInitialCoverUrl(entry.coverImageUrl ?? '');
     setPendingCoverFile(null);
     setForm({
@@ -147,6 +215,17 @@ export function JournalManager() {
     setUploadMeta('');
     setActionError(null);
     setFormOpen(true);
+  };
+
+  const closeForm = () => {
+    clearPendingObjectUrl();
+    setPendingCoverFile(null);
+    setSlugTouched(false);
+    setUploadError('');
+    setUploadMeta('');
+    setActionError(null);
+    setPreviewMode(false);
+    setFormOpen(false);
   };
 
   const handleCoverUpload = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -231,9 +310,17 @@ export function JournalManager() {
         }
       }
 
+      const trimmedSlug = form.slug.trim();
+      const explicitSlug =
+        editingId !== null
+          ? trimmedSlug || (editingInitialSlug || slugTouched ? '' : undefined)
+          : slugTouched || trimmedSlug
+            ? trimmedSlug
+            : undefined;
+
       const payload: JournalCreateInput = {
         title: form.title.trim(),
-        slug: form.slug.trim(),
+        ...(explicitSlug !== undefined ? { slug: explicitSlug } : {}),
         excerpt: form.excerpt.trim(),
         content: form.content.trim(),
         ...(safeCoverUrl !== undefined
@@ -245,42 +332,92 @@ export function JournalManager() {
         tags,
       };
 
+      const wasCreating = !editingId;
+      const previousCoverPath = editingId
+        ? extractCanonicalEditorialPathFromUrlOrPath(editingInitialCoverUrl)
+        : null;
+      let committedCoverPath = previousCoverPath;
+      if (editingId && !pendingCoverFile) {
+        if (trimmedCover === '') {
+          committedCoverPath = null;
+        } else if (safeCoverUrl !== undefined) {
+          committedCoverPath = extractCanonicalEditorialPathFromUrlOrPath(safeCoverUrl);
+        }
+      }
+
       const saved = editingId
         ? await provider.journal.update(editingId, payload)
         : await provider.journal.create(payload);
 
+      if (wasCreating) {
+        // Retain newly created entry ID & resolved slug cleanly so retry resumes without duplicates or accidental loss.
+        setEditingId(saved.id);
+        setEditingInitialSlug(saved.slug);
+        setSlugTouched(false);
+        setForm((prev) => ({
+          ...prev,
+          slug: saved.slug || prev.slug,
+          status: saved.status,
+        }));
+      }
+
       if (pendingCoverFile && preparedCover && provider.storage) {
+        let uploadedPath: string | null = null;
         try {
           const uploaded = await provider.storage.uploadEditorialMedia({
             scope: 'journal',
             entryId: saved.id,
             webpBlob: preparedCover.webpBlob,
           });
-          await provider.journal.update(saved.id, { coverImageUrl: uploaded.publicPath });
+          uploadedPath = uploaded.publicPath;
+
+          const withCover = await provider.journal.update(saved.id, {
+            coverImageUrl: uploaded.publicPath,
+          });
+          const committedCover = withCover.coverImageUrl || uploaded.publicUrl || uploaded.publicPath;
+          committedCoverPath =
+            extractCanonicalEditorialPathFromUrlOrPath(withCover.coverImageUrl ?? uploaded.publicPath) ??
+            uploaded.publicPath;
+          setEditingInitialCoverUrl(committedCover);
+          setForm((prev) => ({
+            ...prev,
+            coverImageUrl: committedCover,
+            slug: withCover.slug || saved.slug || prev.slug,
+            status: withCover.status,
+          }));
+          clearPendingObjectUrl();
+          setPendingCoverFile(null);
         } catch (uploadErr) {
-          if (!editingId) {
-            let rolledBack = false;
-            try {
-              rolledBack = await provider.journal.delete(saved.id);
-            } catch {
-              rolledBack = false;
-            }
-            if (!rolledBack) {
-              setEditingId(saved.id);
-              await reload();
-            }
-          } else {
-            await reload();
+          if (uploadedPath && provider.storage.deleteEditorialMedia) {
+            await provider.storage.deleteEditorialMedia(uploadedPath).catch(() => undefined);
           }
-          throw uploadErr;
+          await reload();
+          const reason =
+            uploadErr && typeof uploadErr === 'object' && 'message' in uploadErr && typeof uploadErr.message === 'string'
+              ? uploadErr.message
+              : 'Cover upload failed.';
+          throw new Error(
+            wasCreating
+              ? `Journal entry saved (slug: "${saved.slug}"), but cover upload failed (${reason}). Retry saving to complete without creating duplicates.`
+              : `Journal changes saved, but cover image update failed (${reason}). Existing cover image remains preserved.`
+          );
         }
       }
 
       clearPendingObjectUrl();
       setPendingCoverFile(null);
-      await reload();
+      setSlugTouched(false);
+      if (previousCoverPath && previousCoverPath !== committedCoverPath) {
+        await cleanupObsoleteCover(previousCoverPath);
+      }
+      const refreshed = await reload();
       setFormOpen(false);
       setPreviewMode(false);
+      if (!refreshed) {
+        setActionError(
+          'Journal entry was saved, but refreshing the list failed. Click Retry above to reload.'
+        );
+      }
     } catch (err) {
       setActionError(
         err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
@@ -327,7 +464,14 @@ export function JournalManager() {
     setActionError(null);
     try {
       const provider = getRepositoryProvider();
+      const obsoleteCoverPath = extractCanonicalEditorialPathFromUrlOrPath(entry.coverImageUrl);
       await provider.journal.delete(entry.id);
+      if (editingId === entry.id) {
+        closeForm();
+      }
+      if (obsoleteCoverPath) {
+        await cleanupObsoleteCover(obsoleteCoverPath, 'deleted');
+      }
       await reload();
     } catch (err) {
       setActionError(
@@ -379,12 +523,41 @@ export function JournalManager() {
         </div>
       )}
 
+      {cleanupWarning && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          <span>{cleanupWarning.message}</span>
+          <div className="flex items-center gap-2">
+            {cleanupWarning.retryPath && (
+              <button
+                type="button"
+                disabled={isRetryingCleanup || isSaving}
+                onClick={() => void cleanupObsoleteCover(cleanupWarning.retryPath!)}
+                className="inline-flex items-center gap-1 border border-amber-500 px-2.5 py-1 font-mono text-[11px] uppercase disabled:opacity-50"
+              >
+                <RefreshCw className="h-3 w-3" />
+                {isRetryingCleanup ? 'Retrying Cleanup…' : 'Retry Cleanup'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setCleanupWarning(null)}
+              className="font-mono text-[11px] uppercase underline"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
       {loadError && (
         <div className="flex flex-wrap items-center justify-between gap-3 border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-800" role="alert">
           <span>{loadError}</span>
           <button
             type="button"
-            onClick={() => void reload()}
+            onClick={() => {
+              setActionError(null);
+              void reload();
+            }}
             className="inline-flex items-center gap-1 border border-red-400 px-3 py-1 font-mono text-[11px] uppercase"
           >
             <RefreshCw className="h-3 w-3" /> Retry
@@ -418,7 +591,7 @@ export function JournalManager() {
               </button>
               <button
                 type="button"
-                onClick={() => setFormOpen(false)}
+                onClick={closeForm}
                 className="p-1 text-[#77716A] hover:text-[#18181B]"
                 aria-label="Close journal editor"
               >
@@ -498,7 +671,10 @@ export function JournalManager() {
                   <input
                     type="text"
                     value={form.slug}
-                    onChange={(e) => setForm((p) => ({ ...p, slug: e.target.value }))}
+                    onChange={(e) => {
+                      setSlugTouched(true);
+                      setForm((p) => ({ ...p, slug: e.target.value }));
+                    }}
                     placeholder="auto-generated-from-title"
                     className="mt-1 w-full border border-[#E7E3DC] bg-[#FAF9F6] px-3 py-2 text-sm"
                   />
@@ -606,7 +782,7 @@ export function JournalManager() {
             <button
               type="button"
               disabled={isSaving}
-              onClick={() => setFormOpen(false)}
+              onClick={closeForm}
               className="border border-[#E7E3DC] px-4 py-2 text-xs uppercase disabled:opacity-50"
             >
               Cancel

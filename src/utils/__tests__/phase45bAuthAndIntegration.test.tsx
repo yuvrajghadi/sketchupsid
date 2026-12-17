@@ -953,7 +953,14 @@ describe('Phase 4.5B: Explicit Provider, Admin Auth + MFA/AAL2, Async Repositori
     })) as unknown as HTMLCanvasElement['getContext']);
     const toBlobSpy = vi
       .spyOn(HTMLCanvasElement.prototype, 'toBlob')
-      .mockImplementation((cb) => cb(new Blob([new Uint8Array([82, 73, 70, 70])], { type: 'image/webp' })));
+      .mockImplementation((cb) =>
+        cb(
+          new Blob(
+            [new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x04, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])],
+            { type: 'image/webp' }
+          )
+        )
+      );
 
     try {
       await act(async () => {

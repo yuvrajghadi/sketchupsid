@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEv
 import { Check, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { useArtistSettings } from '../../hooks/useArtistSettings';
 import { getRepositoryProvider } from '../../repositories';
+import { isRepositoryError } from '../../repositories/errors';
 import type { ArtistSettings } from '../../types/settings';
+import { extractCanonicalEditorialPathFromUrlOrPath } from '../../utils/editorialPathUtils';
 import {
   encodeImageFileToSingleWebp,
   processUploadedArtworkImage,
@@ -18,7 +20,55 @@ export function SettingsManager() {
   const [portraitError, setPortraitError] = useState('');
   const [portraitMeta, setPortraitMeta] = useState('');
   const [pendingPortraitFile, setPendingPortraitFile] = useState<File | null>(null);
+  const [cleanupWarning, setCleanupWarning] = useState<{
+    message: string;
+    retryPath: string | null;
+  } | null>(null);
+  const [isRetryingCleanup, setIsRetryingCleanup] = useState(false);
   const objectPreviewUrlRef = useRef<string | null>(null);
+  const cleanupInFlightPathsRef = useRef<Set<string>>(new Set());
+  const isMountedRef = useRef(true);
+
+  const cleanupObsoletePortrait = useCallback(async (obsoletePath: string) => {
+    const provider = getRepositoryProvider();
+    if (provider.kind === 'local' || !provider.storage?.deleteEditorialMedia) return;
+    if (cleanupInFlightPathsRef.current.has(obsoletePath)) return;
+
+    cleanupInFlightPathsRef.current.add(obsoletePath);
+    if (isMountedRef.current) {
+      setIsRetryingCleanup(true);
+    }
+
+    try {
+      await provider.storage.deleteEditorialMedia(obsoletePath);
+      if (isMountedRef.current) {
+        setCleanupWarning(null);
+      }
+    } catch (err) {
+      if (!isMountedRef.current) return;
+      if (isRepositoryError(err) && (err.code === 'CONFLICT' || err.status === 409)) {
+        setCleanupWarning({
+          message:
+            'Settings updated cleanly. The previous portrait remains preserved because it is still referenced.',
+          retryPath: null,
+        });
+        return;
+      }
+      const reason =
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Storage cleanup failed.';
+      setCleanupWarning({
+        message: `Settings saved cleanly, but removing the superseded portrait failed (${reason}).`,
+        retryPath: obsoletePath,
+      });
+    } finally {
+      cleanupInFlightPathsRef.current.delete(obsoletePath);
+      if (isMountedRef.current) {
+        setIsRetryingCleanup(false);
+      }
+    }
+  }, []);
 
   const clearPendingObjectUrl = useCallback(() => {
     if (objectPreviewUrlRef.current && typeof URL.revokeObjectURL === 'function') {
@@ -28,7 +78,11 @@ export function SettingsManager() {
   }, []);
 
   useEffect(() => {
-    return () => clearPendingObjectUrl();
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      clearPendingObjectUrl();
+    };
   }, [clearPendingObjectUrl]);
 
   useEffect(() => {
@@ -52,6 +106,7 @@ export function SettingsManager() {
     setPortraitError('');
     setSaveError(null);
     setIsSaving(true);
+    let uploadedPortraitPath: string | null = null;
     try {
       const provider = getRepositoryProvider();
       let patchToPersist: Partial<ArtistSettings> = { ...form };
@@ -63,6 +118,7 @@ export function SettingsManager() {
             scope: 'studio',
             webpBlob,
           });
+          uploadedPortraitPath = uploaded.publicPath;
           patchToPersist = {
             ...patchToPersist,
             artistPortraitUrl: uploaded.publicPath,
@@ -80,13 +136,34 @@ export function SettingsManager() {
         }
       }
 
-      await updateSettings(patchToPersist);
+      const previousPortraitPath = extractCanonicalEditorialPathFromUrlOrPath(
+        settings.artistPortraitUrl
+      );
+
+      let updatedSettings: ArtistSettings;
+      try {
+        updatedSettings = await updateSettings(patchToPersist);
+      } catch (dbErr) {
+        if (uploadedPortraitPath && provider.storage?.deleteEditorialMedia) {
+          await provider.storage.deleteEditorialMedia(uploadedPortraitPath).catch(() => undefined);
+        }
+        throw dbErr;
+      }
+
+      const nextPortraitPath = uploadedPortraitPath
+        ? uploadedPortraitPath
+        : extractCanonicalEditorialPathFromUrlOrPath(updatedSettings.artistPortraitUrl);
+
       clearPendingObjectUrl();
       setPendingPortraitFile(null);
       setPortraitMeta('');
       setIsDirty(false);
       setSavedBanner(true);
       window.setTimeout(() => setSavedBanner(false), 3000);
+
+      if (previousPortraitPath && previousPortraitPath !== nextPortraitPath) {
+        await cleanupObsoletePortrait(previousPortraitPath);
+      }
     } catch (err) {
       setSaveError(
         err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
@@ -174,6 +251,32 @@ export function SettingsManager() {
       {saveError && (
         <div className="border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-800" role="alert">
           {saveError}
+        </div>
+      )}
+
+      {cleanupWarning && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          <span>{cleanupWarning.message}</span>
+          <div className="flex items-center gap-2">
+            {cleanupWarning.retryPath && (
+              <button
+                type="button"
+                disabled={isRetryingCleanup || isSaving}
+                onClick={() => void cleanupObsoletePortrait(cleanupWarning.retryPath!)}
+                className="inline-flex items-center gap-1 border border-amber-500 px-2.5 py-1 font-mono text-[11px] uppercase disabled:opacity-50"
+              >
+                <RefreshCw className="h-3 w-3" />
+                {isRetryingCleanup ? 'Retrying Cleanup…' : 'Retry Cleanup'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setCleanupWarning(null)}
+              className="font-mono text-[11px] uppercase underline"
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 
@@ -302,7 +405,14 @@ export function SettingsManager() {
             <input
               type="text"
               value={form.artistPortraitUrl}
-              onChange={(e) => setForm((p) => ({ ...p, artistPortraitUrl: e.target.value }))}
+              onChange={(e) => {
+                if (pendingPortraitFile) {
+                  clearPendingObjectUrl();
+                  setPendingPortraitFile(null);
+                  setPortraitMeta('');
+                }
+                updateField('artistPortraitUrl', e.target.value);
+              }}
               placeholder="Leave blank to display SG monogram"
               className="min-w-0 flex-1 border border-[#E7E3DC] bg-[#FAF9F6] px-3 py-2 text-sm"
             />
@@ -385,7 +495,25 @@ export function SettingsManager() {
         </div>
       </div>
 
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-3">
+        {(isDirty || pendingPortraitFile) && (
+          <button
+            type="button"
+            disabled={isSaving}
+            onClick={() => {
+              clearPendingObjectUrl();
+              setPendingPortraitFile(null);
+              setPortraitMeta('');
+              setPortraitError('');
+              setSaveError(null);
+              setForm(settings);
+              setIsDirty(false);
+            }}
+            className="border border-[#E7E3DC] px-4 py-3 text-xs font-medium tracking-[0.14em] text-[#77716A] uppercase hover:border-[#18181B] hover:text-[#18181B] disabled:opacity-50"
+          >
+            Discard Unsaved Changes
+          </button>
+        )}
         <button
           type="submit"
           disabled={isSaving}

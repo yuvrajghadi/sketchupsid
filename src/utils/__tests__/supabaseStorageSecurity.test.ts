@@ -593,7 +593,14 @@ describe('Phase 4.3D.2: Edge Function Auth, Upload, Replacement Rollback, Delete
           imageProcessor: processor,
           uuidGenerator: () => NEXT_UUID,
         },
-        { imageId: IMAGE_UUID, originalBytes: origBytes, declaredMime: 'image/jpeg', preEncodedDerivatives }
+        {
+          imageId: IMAGE_UUID,
+          originalBytes: origBytes,
+          declaredMime: 'image/jpeg',
+          expectedVersion: 1,
+          expectedDisplayPath: `artworks/${ARTWORK_UUID}/${IMAGE_UUID}/display.webp`,
+          preEncodedDerivatives,
+        }
       )
     ).rejects.toMatchObject({ code: 'DB_UPDATE_FAILED', status: 500 });
 
@@ -610,7 +617,14 @@ describe('Phase 4.3D.2: Edge Function Auth, Upload, Replacement Rollback, Delete
         imageProcessor: processor,
         uuidGenerator: () => NEXT_UUID,
       },
-      { imageId: IMAGE_UUID, originalBytes: origBytes, declaredMime: 'image/jpeg', preEncodedDerivatives }
+      {
+        imageId: IMAGE_UUID,
+        originalBytes: origBytes,
+        declaredMime: 'image/jpeg',
+        expectedVersion: 1,
+        expectedDisplayPath: `artworks/${ARTWORK_UUID}/${IMAGE_UUID}/display.webp`,
+        preEncodedDerivatives,
+      }
     );
     expect(replaced.image.display_path).toBe(`artworks/${ARTWORK_UUID}/${NEXT_UUID}/display.webp`);
     expect(harness.storedObjects.has(`${PUBLIC_ARTWORK_BUCKET}/artworks/${ARTWORK_UUID}/${IMAGE_UUID}/display.webp`)).toBe(false);

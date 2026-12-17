@@ -98,7 +98,12 @@ function mockBrowserWebpCanvas() {
     drawImage: vi.fn(),
   })) as unknown as HTMLCanvasElement['getContext']);
   vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) =>
-    cb(new Blob([new Uint8Array([82, 73, 70, 70])], { type: 'image/webp' }))
+    cb(
+      new Blob(
+        [new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x04, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])],
+        { type: 'image/webp' }
+      )
+    )
   );
 
   return () => {
@@ -336,23 +341,34 @@ describe('Phase 4.5D Integration Defect Remediation Verification', () => {
         await new Promise((r) => setTimeout(r, 20));
       });
 
-      // Compensating delete rolled back orphan created artwork and kept editor open
-      expect(provider.artworks.delete).toHaveBeenCalledWith('created-id-1');
-      expect(artworks.length).toBe(0);
+      // Recoverable Phase 4.5F workflow preserves newly created artwork ID & slug cleanly instead of soft-archiving it
+      expect(provider.artworks.delete).not.toHaveBeenCalled();
+      expect(artworks.length).toBe(1);
+      expect(artworks[0].id).toBe('created-id-1');
       expect(container.textContent).toContain('501 IMAGE_ENCODER_UNAVAILABLE');
       expect(container.querySelector('form')).not.toBeNull();
 
-      // Retry after transient failure succeeds cleanly with single artwork record
+      // Retry after transient failure resumes upload against retained artwork ID without creating a duplicate record
       uploadShouldFail = false;
       await act(async () => {
         container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
         await new Promise((r) => setTimeout(r, 20));
       });
       expect(artworks.length).toBe(1);
-      expect(artworks[0].id).toBe('created-id-2');
+      expect(artworks[0].id).toBe('created-id-1');
+      expect(provider.artworks.create).toHaveBeenCalledTimes(1);
+      expect(provider.artworks.update).toHaveBeenCalledWith(
+        'created-id-1',
+        expect.objectContaining({ slug: 'konkan-1' })
+      );
 
       // Existing artwork replace failure must NEVER delete the artwork
-      artworks[0] = { ...artworks[0], primaryImageId: 'img-ok-1' };
+      artworks[0] = {
+        ...artworks[0],
+        primaryImageId: 'img-ok-1',
+        primaryImageVersion: 1,
+        imageUrl: 'https://cdn.example/ok/display.webp',
+      };
       await act(async () => {
         root.render(
           <MemoryRouter key="refresh-edit">

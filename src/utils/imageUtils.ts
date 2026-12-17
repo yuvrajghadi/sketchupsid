@@ -282,35 +282,245 @@ export interface WebpDerivativesResult {
   naturalHeight: number;
 }
 
+export const MAX_SOURCE_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MiB (matches artwork-originals ceiling)
+export const MAX_DISPLAY_WEBP_BYTES = 2 * 1024 * 1024; // 2 MiB (matches server display limit)
+export const MAX_THUMB_WEBP_BYTES = 300 * 1024; // 300 KB (matches server thumb limit)
+export const MAX_EDITORIAL_WEBP_BYTES = 2 * 1024 * 1024; // 2 MiB (within 5 MiB artwork-public bucket)
+export const MAX_SOURCE_DIMENSION = 12000;
+export const MAX_SOURCE_PIXELS = 100_000_000;
+
+async function readLeadingBytes(source: Blob, byteCount = 16): Promise<Uint8Array> {
+  if (typeof source.slice === 'function') {
+    const slice = source.slice(0, byteCount);
+    if (typeof slice.arrayBuffer === 'function') {
+      return new Uint8Array(await slice.arrayBuffer());
+    }
+  }
+  if (typeof source.arrayBuffer === 'function') {
+    return new Uint8Array(await source.arrayBuffer()).slice(0, byteCount);
+  }
+  return new Uint8Array(0);
+}
+
+function detectMagicImageMime(bytes: Uint8Array): 'image/jpeg' | 'image/png' | 'image/webp' | null {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  return null;
+}
+
+function normalizeDeclaredImageMime(declaredMime?: string): string {
+  const raw = (declaredMime ?? '').trim().toLowerCase().split(';')[0] ?? '';
+  if (raw === 'image/jpg') return 'image/jpeg';
+  return raw;
+}
+
+function validateFileExtensionMatchesMime(
+  filename: string | undefined,
+  detectedMime: 'image/jpeg' | 'image/png' | 'image/webp'
+): void {
+  const cleanName = (filename ?? '').trim();
+  if (!cleanName) return;
+  if (cleanName.includes('..') || cleanName.includes('/') || cleanName.includes('\\') || cleanName.includes('\0')) {
+    throw new Error('Filename contains forbidden path characters.');
+  }
+  const dotIdx = cleanName.lastIndexOf('.');
+  if (dotIdx === -1) return;
+  const ext = cleanName.slice(dotIdx + 1).toLowerCase();
+  const validExts: Record<'image/jpeg' | 'image/png' | 'image/webp', string[]> = {
+    'image/jpeg': ['jpg', 'jpeg'],
+    'image/png': ['png'],
+    'image/webp': ['webp'],
+  };
+  if (!validExts[detectedMime].includes(ext)) {
+    throw new Error(`File extension .${ext} does not match detected image type (${detectedMime}).`);
+  }
+}
+
+export async function validateSourceImageFile(file: File): Promise<'image/jpeg' | 'image/png' | 'image/webp'> {
+  if (!file || file.size <= 0) {
+    throw new Error('Image file is empty.');
+  }
+  if (file.size > MAX_SOURCE_IMAGE_BYTES) {
+    throw new Error('Image file exceeds the 15 MiB maximum limit.');
+  }
+
+  const declared = normalizeDeclaredImageMime(file.type);
+  if (declared && !['image/jpeg', 'image/png', 'image/webp'].includes(declared)) {
+    throw new Error('Unsupported file type. Only JPEG, PNG, and WebP images are permitted.');
+  }
+
+  const head = await readLeadingBytes(file, 16);
+  const detected = detectMagicImageMime(head);
+  if (!detected) {
+    throw new Error('Invalid or spoofed image binary. File magic bytes must match JPEG, PNG, or WebP.');
+  }
+  if (declared && declared !== detected) {
+    throw new Error(`Image file signature (${detected}) does not match declared type (${declared}).`);
+  }
+  validateFileExtensionMatchesMime(file.name, detected);
+  return detected;
+}
+
+function assertValidImageDimensions(naturalWidth: number, naturalHeight: number): void {
+  if (
+    !Number.isFinite(naturalWidth) ||
+    !Number.isFinite(naturalHeight) ||
+    naturalWidth <= 0 ||
+    naturalHeight <= 0 ||
+    naturalWidth > MAX_SOURCE_DIMENSION ||
+    naturalHeight > MAX_SOURCE_DIMENSION ||
+    naturalWidth * naturalHeight > MAX_SOURCE_PIXELS
+  ) {
+    throw new Error(
+      `Image dimensions (${naturalWidth}x${naturalHeight}) exceed maximum allowed ${MAX_SOURCE_DIMENSION}px / ${MAX_SOURCE_PIXELS} pixels.`
+    );
+  }
+}
+
+async function decodeImageFileWithDimensions<T>(
+  file: File,
+  onDecoded: (params: {
+    img: HTMLImageElement;
+    naturalWidth: number;
+    naturalHeight: number;
+  }) => Promise<T>
+): Promise<T> {
+  const canUseObjectUrl =
+    typeof URL !== 'undefined' &&
+    typeof URL.createObjectURL === 'function' &&
+    typeof URL.revokeObjectURL === 'function';
+
+  let objectUrlToRevoke: string | null = null;
+  let imageSrc: string;
+
+  if (canUseObjectUrl) {
+    objectUrlToRevoke = URL.createObjectURL(file);
+    imageSrc = objectUrlToRevoke;
+  } else {
+    imageSrc = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read image file.'));
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onerror = () => reject(new Error('Invalid image binary.'));
+      el.onload = () => resolve(el);
+      el.src = imageSrc;
+    });
+
+    const naturalWidth = img.naturalWidth || img.width;
+    const naturalHeight = img.naturalHeight || img.height;
+    assertValidImageDimensions(naturalWidth, naturalHeight);
+    return await onDecoded({ img, naturalWidth, naturalHeight });
+  } finally {
+    if (objectUrlToRevoke && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(objectUrlToRevoke);
+    }
+  }
+}
+
 async function canvasToWebpBlob(
   img: HTMLImageElement,
   width: number,
   height: number,
-  quality: number
+  quality: number,
+  maxBytes?: number
 ): Promise<Blob> {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Browser Canvas 2D context is unavailable for WebP encoding.');
-  }
-  ctx.drawImage(img, 0, 0, width, height);
 
-  const blob = await new Promise<Blob | null>((resolve) => {
-    if (typeof canvas.toBlob !== 'function') {
-      resolve(null);
-      return;
+  try {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Browser Canvas 2D context is unavailable for WebP encoding.');
     }
-    canvas.toBlob((result) => resolve(result), 'image/webp', quality);
-  });
+    // Drawing onto HTML5 Canvas preserves alpha transparency and strips EXIF/XMP/comment metadata on WebP re-encode.
+    try {
+      ctx.drawImage(img, 0, 0, width, height);
+    } catch {
+      throw new Error('Browser failed rendering image to canvas for WebP optimization.');
+    }
 
-  if (!blob || blob.type !== 'image/webp') {
-    throw new Error(
-      'WebP encoding is not supported in this browser runtime and the server encoder is not yet active.'
-    );
+    const encodeAtQuality = (q: number) =>
+      new Promise<Blob | null>((resolve) => {
+        if (typeof canvas.toBlob !== 'function') {
+          resolve(null);
+          return;
+        }
+        try {
+          canvas.toBlob((result) => resolve(result), 'image/webp', q);
+        } catch {
+          resolve(null);
+        }
+      });
+
+    const qualitySteps = maxBytes
+      ? Array.from(new Set([quality, Math.min(quality, 0.72), Math.min(quality, 0.58), Math.min(quality, 0.45)]))
+      : [quality];
+
+    let lastBlob: Blob | null = null;
+    for (const stepQ of qualitySteps) {
+      const blob = await encodeAtQuality(stepQ);
+      if (!blob || blob.type !== 'image/webp') {
+        throw new Error(
+          'WebP encoding is not supported in this browser runtime and the server encoder is not yet active.'
+        );
+      }
+      if (blob.size <= 0) {
+        throw new Error('Browser canvas produced an empty zero-byte WebP image output.');
+      }
+      lastBlob = blob;
+      if (!maxBytes || blob.size <= maxBytes) {
+        const head = await readLeadingBytes(blob, 12);
+        if (head.byteLength < 12 || detectMagicImageMime(head) !== 'image/webp') {
+          throw new Error('Browser canvas produced malformed non-WebP binary bytes.');
+        }
+        return blob;
+      }
+    }
+
+    if (maxBytes && lastBlob && lastBlob.size > maxBytes) {
+      throw new Error(`Encoded WebP derivative (${lastBlob.size} bytes) exceeds the ${maxBytes}-byte ceiling.`);
+    }
+    return lastBlob!;
+  } finally {
+    // Release backing store immediately so large artwork canvases do not accumulate in browser RAM
+    canvas.width = 0;
+    canvas.height = 0;
   }
-  return blob;
 }
 
 /**
@@ -320,89 +530,52 @@ async function canvasToWebpBlob(
 export async function encodeImageFileToSingleWebp(
   file: File,
   maxDimension = 1400,
-  quality = 0.85
+  quality = 0.85,
+  maxBytes = MAX_EDITORIAL_WEBP_BYTES
 ): Promise<{ webpBlob: Blob; naturalWidth: number; naturalHeight: number }> {
-  if (file.type && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type.toLowerCase())) {
-    throw new Error('Unsupported file type. Only JPEG, PNG, and WebP images are permitted.');
-  }
+  await validateSourceImageFile(file);
 
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Failed to read image file.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Invalid image binary.'));
-      img.onload = async () => {
-        try {
-          const naturalWidth = Math.max(1, img.naturalWidth || img.width);
-          const naturalHeight = Math.max(1, img.naturalHeight || img.height);
-          const maxSide = Math.max(naturalWidth, naturalHeight);
-          const scale = Math.min(1, maxDimension / maxSide);
-          const targetW = Math.max(1, Math.round(naturalWidth * scale));
-          const targetH = Math.max(1, Math.round(naturalHeight * scale));
+  return decodeImageFileWithDimensions(file, async ({ img, naturalWidth, naturalHeight }) => {
+    const maxSide = Math.max(naturalWidth, naturalHeight);
+    const scale = Math.min(1, maxDimension / maxSide);
+    const targetW = Math.max(1, Math.round(naturalWidth * scale));
+    const targetH = Math.max(1, Math.round(naturalHeight * scale));
 
-          const webpBlob = await canvasToWebpBlob(img, targetW, targetH, quality);
-          resolve({ webpBlob, naturalWidth, naturalHeight });
-        } catch (err) {
-          reject(err);
-        }
-      };
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
+    const webpBlob = await canvasToWebpBlob(img, targetW, targetH, quality, maxBytes);
+    return { webpBlob, naturalWidth, naturalHeight };
   });
 }
 
 /**
  * Encodes aspect-preserving WebP display (<=1800px) and thumbnail (<=720px) derivatives
- * in browser Canvas for authenticated Storage uploads without copying raw originals publicly.
+ * sequentially in browser Canvas to bound peak GPU/bitmap RAM without copying raw originals publicly.
  */
 export async function encodeImageFileToWebpDerivatives(
   file: File,
   displayMaxDimension = 1800,
   thumbnailMaxDimension = 720
 ): Promise<WebpDerivativesResult> {
-  if (file.type && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type.toLowerCase())) {
-    throw new Error('Unsupported file type. Only JPEG, PNG, and WebP images are permitted.');
-  }
+  await validateSourceImageFile(file);
 
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Failed to read artwork file.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Invalid image binary.'));
-      img.onload = async () => {
-        try {
-          const naturalWidth = Math.max(1, img.naturalWidth || img.width);
-          const naturalHeight = Math.max(1, img.naturalHeight || img.height);
-          const maxSide = Math.max(naturalWidth, naturalHeight);
+  return decodeImageFileWithDimensions(file, async ({ img, naturalWidth, naturalHeight }) => {
+    const maxSide = Math.max(naturalWidth, naturalHeight);
 
-          const displayScale = Math.min(1, displayMaxDimension / maxSide);
-          const displayW = Math.max(1, Math.round(naturalWidth * displayScale));
-          const displayH = Math.max(1, Math.round(naturalHeight * displayScale));
+    const displayScale = Math.min(1, displayMaxDimension / maxSide);
+    const displayW = Math.max(1, Math.round(naturalWidth * displayScale));
+    const displayH = Math.max(1, Math.round(naturalHeight * displayScale));
 
-          const thumbScale = Math.min(1, thumbnailMaxDimension / maxSide);
-          const thumbW = Math.max(1, Math.round(naturalWidth * thumbScale));
-          const thumbH = Math.max(1, Math.round(naturalHeight * thumbScale));
+    const thumbScale = Math.min(1, thumbnailMaxDimension / maxSide);
+    const thumbW = Math.max(1, Math.round(naturalWidth * thumbScale));
+    const thumbH = Math.max(1, Math.round(naturalHeight * thumbScale));
 
-          const [displayWebp, thumbnailWebp] = await Promise.all([
-            canvasToWebpBlob(img, displayW, displayH, 0.85),
-            canvasToWebpBlob(img, thumbW, thumbH, 0.8),
-          ]);
+    const displayWebp = await canvasToWebpBlob(img, displayW, displayH, 0.85, MAX_DISPLAY_WEBP_BYTES);
+    const thumbnailWebp = await canvasToWebpBlob(img, thumbW, thumbH, 0.8, MAX_THUMB_WEBP_BYTES);
 
-          resolve({
-            displayWebp,
-            thumbnailWebp,
-            naturalWidth,
-            naturalHeight,
-          });
-        } catch (err) {
-          reject(err);
-        }
-      };
-      img.src = String(reader.result);
+    return {
+      displayWebp,
+      thumbnailWebp,
+      naturalWidth,
+      naturalHeight,
     };
-    reader.readAsDataURL(file);
   });
 }

@@ -114,6 +114,19 @@ export interface ArtworkStorageMediaResult {
   artworkId: string;
   displayUrl: string;
   thumbnailUrl: string;
+  displayPath?: string;
+  thumbnailPath?: string;
+  version?: number;
+  deduplicated?: boolean;
+  cleanupWarnings?: string[];
+  failedCleanupPaths?: string[];
+}
+
+export interface ArtworkCleanupRetryResult {
+  cleanedPaths: string[];
+  skippedReferencedPaths: string[];
+  remainingWarnings: string[];
+  remainingFailedPaths: string[];
 }
 
 export interface EditorialUploadResult {
@@ -121,6 +134,14 @@ export interface EditorialUploadResult {
   publicUrl: string;
   width: number;
   height: number;
+}
+
+export interface EditorialDeleteResult {
+  deleted: boolean;
+  alreadyAbsent: boolean;
+  outcome: 'deleted' | 'already_absent';
+  publicPath: string;
+  cleanupWarnings?: string[];
 }
 
 export interface ArtworkStorageAdapter {
@@ -133,6 +154,9 @@ export interface ArtworkStorageAdapter {
     thumbnailWebp: Blob;
     altText?: string;
     sortOrder?: number;
+    idempotencyKey?: string;
+    signal?: AbortSignal;
+    timeoutMs?: number;
   }): Promise<ArtworkStorageMediaResult>;
   replaceArtworkMedia(params: {
     imageId: string;
@@ -140,13 +164,21 @@ export interface ArtworkStorageAdapter {
     displayWebp: Blob;
     thumbnailWebp: Blob;
     altText?: string;
+    expectedVersion: number;
+    expectedDisplayPath: string;
+    signal?: AbortSignal;
+    timeoutMs?: number;
   }): Promise<ArtworkStorageMediaResult>;
   uploadEditorialMedia(params: {
     scope: 'journal' | 'studio';
     webpBlob: Blob;
     entryId?: string;
+    signal?: AbortSignal;
+    timeoutMs?: number;
   }): Promise<EditorialUploadResult>;
+  deleteEditorialMedia?(publicPath: string): Promise<EditorialDeleteResult>;
   deleteArtworkMedia(imageId: string): Promise<boolean>;
+  retryArtworkMediaCleanup?(paths: string[]): Promise<ArtworkCleanupRetryResult>;
 }
 
 export type ProviderKind = 'local' | 'supabase' | 'remote';
